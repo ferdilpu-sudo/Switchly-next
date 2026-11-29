@@ -12,9 +12,9 @@ on:
         required: true
         default: "6028375"
       hop_budget_minutes:
-        description: "Max compile minutes per hop before handing off via sccache (<=260)"
+        description: "Max compile minutes per hop before handing off via sccache (<=300)"
         required: true
-        default: "250"
+        default: "295"
 
 # Helium-style multi-hop resumable pipeline:
 # Each hop compiles for ~4.2h using sccache (GitHub Actions Cache backend) and hands off

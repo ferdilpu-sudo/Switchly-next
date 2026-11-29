@@ -15,7 +15,7 @@ on:
       hop_budget_minutes:
         required: false
         type: number
-        default: 255
+        default: 295
     outputs:
       done:
         description: "true when libcef.dll build and artifact upload completed"
@@ -25,7 +25,7 @@ jobs:
   hop:
     name: "Hop ${{ inputs.hop_number }} (CEF ${{ inputs.cef_branch }} / ${{ inputs.cef_checkout }})"
     runs-on: windows-2022
-    timeout-minutes: 330
+    timeout-minutes: 355
     outputs:
       done: ${{ steps.build.outputs.done }}
 
@@ -271,7 +271,7 @@ jobs:
 
           $psi = New-Object System.Diagnostics.ProcessStartInfo
           $psi.FileName = "C:\cef-build\depot_tools\autoninja.bat"
-          $psi.Arguments = "-C out\Release_GN_x64 -j 4 libcef chrome_elf"
+          $psi.Arguments = "-C out\Release_GN_x64 -j 6 libcef chrome_elf"
           $psi.WorkingDirectory = $srcDir
           $psi.UseShellExecute = $false
 
