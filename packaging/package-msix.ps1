@@ -124,7 +124,7 @@ $manifest = $manifest.Replace("{{PUBLISHER_DISPLAY_NAME}}", [System.Security.Sec
 $manifest = $manifest.Replace("{{VERSION}}", [System.Security.SecurityElement]::Escape($Version.Trim()))
 [System.IO.File]::WriteAllText((Join-Path $stageDir "AppxManifest.xml"), $manifest, [System.Text.UTF8Encoding]::new($false))
 
-# 6. Pack .msix (unsigned — Microsoft Store signs it automatically on upload)
+# 6. Pack .msix and wrap into .msixbundle (required for updates to Store listings previously shipped as .msixbundle)
 if (Test-Path $outputMsix) { Remove-Item $outputMsix -Force }
 Write-Host "Packing MSIX -> $outputMsix ..."
 & $makeAppx.FullName pack /d $stageDir /p $outputMsix /o
@@ -132,8 +132,20 @@ if ($LASTEXITCODE -ne 0) {
     throw "makeappx pack failed with exit code $LASTEXITCODE"
 }
 
-$hash = (Get-FileHash $outputMsix -Algorithm SHA256).Hash
-$sizeMb = [math]::Round((Get-Item $outputMsix).Length / 1MB, 1)
-Write-Host "SUCCESS! Built Microsoft Store MSIX ($sizeMb MB): $outputMsix"
+$bundleStageDir = Join-Path $repoRoot "artifacts\msix-bundle-stage"
+$outputBundle = Join-Path $releaseDir "Switchly-$Version-win-x64.msixbundle"
+if (Test-Path $bundleStageDir) { Remove-Item $bundleStageDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $bundleStageDir | Out-Null
+Copy-Item $outputMsix $bundleStageDir -Force
+if (Test-Path $outputBundle) { Remove-Item $outputBundle -Force }
+Write-Host "Packing MSIX Bundle -> $outputBundle ..."
+& $makeAppx.FullName bundle /d $bundleStageDir /p $outputBundle /bv $Version /o
+if ($LASTEXITCODE -ne 0) {
+    throw "makeappx bundle failed with exit code $LASTEXITCODE"
+}
+
+$hash = (Get-FileHash $outputBundle -Algorithm SHA256).Hash
+$sizeMb = [math]::Round((Get-Item $outputBundle).Length / 1MB, 1)
+Write-Host "SUCCESS! Built Microsoft Store MSIX Bundle ($sizeMb MB): $outputBundle"
 Write-Host "SHA-256: $hash"
-Write-Host "Upload this .msix directly to Microsoft Partner Center (Store ID 9PH5FF24TKZR)."
+Write-Host "Upload this .msixbundle directly to Microsoft Partner Center (Store ID 9PH5FF24TKZR)."
