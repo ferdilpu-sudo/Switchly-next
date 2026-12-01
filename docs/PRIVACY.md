@@ -16,11 +16,11 @@ Seluruh data browsing dan pengaturan Anda disimpan secara lokal di akun Windows 
 - `Profiles\<profile-guid>\` — folder data browser yang terisolasi per profil (cookie, localStorage, IndexedDB, cache).
 - `Logs\` — log diagnostik lokal yang secara default menyamarkan password, cookie, token, query string URL, dan jalur file pribadi.
 
-## 3. Data Akun & Lisensi Opsional (Hanya untuk Trial Pro 7 Hari & Pro)
+## 3. Data Akun & Lisensi Opsional (Hanya untuk Switchly Creator)
 
-Jika Anda memilih membuat akun untuk mengaktifkan **Trial Pro 7 hari** atau membeli paket **Switchly Pro**, data minimal berikut diproses oleh server lisensi Switchly:
-- **Alamat email** (untuk verifikasi kode OTP dan kepemilikan lisensi).
-- **Sidik jari perangkat satu arah (`device_hash` — SHA-256)** untuk mencegah penyalahgunaan Trial 7 hari dan menghitung batas maksimal perangkat aktif (2 PC Windows). Nilai ini bukan nomor seri mentah dan tidak dapat dibalik menjadi informasi pribadi.
+Jika Anda memilih masuk dengan akun untuk mengaktifkan atau membeli langganan **Switchly Creator**, data minimal berikut diproses oleh server lisensi Switchly (`https://api.switchly.site`):
+- **Alamat email** (untuk verifikasi kode OTP 6 digit dan kepemilikan langganan).
+- **Identitas instalasi satu arah (`installation_hash` — SHA-256 dari `InstallationId` acak)** untuk menghitung batas maksimal perangkat aktif (2 PC Windows). Nilai ini bukan nomor seri perangkat keras mentah dan tidak dapat dibalik menjadi informasi pribadi.
 - **Status transaksi pembayaran** dari penyedia pembayaran (Midtrans) — Switchly tidak pernah melihat atau menyimpan nomor kartu kredit/PIN rekening Anda.
 - **Yang TIDAK pernah dikirim ke server:** daftar profil, URL yang dikunjungi, cookie, riwayat browsing, bookmark, isi Password Vault, maupun file backup Anda.
 

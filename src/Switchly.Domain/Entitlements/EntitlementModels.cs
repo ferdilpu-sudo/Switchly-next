@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace Switchly.Domain.Entitlements;
 
 public enum SubscriptionTier
@@ -38,17 +36,23 @@ public sealed record EntitlementSnapshot(
     DateTimeOffset? UpdatesUntilUtc = null,
     bool NeedsOnlineRefresh = false);
 
+/// <summary>
+/// Signed ECDSA P-256 entitlement payload issued by the production Switchly.Licensing.Api
+/// (<c>https://api.switchly.site</c>). Property names intentionally use default PascalCase JSON
+/// serialization to match <c>EntitlementSigner.Sign</c> byte-for-byte.
+/// </summary>
 public sealed record SignedLicensePayload(
-    [property: JsonPropertyName("v")] int Version,
-    [property: JsonPropertyName("sub")] string AccountId,
-    [property: JsonPropertyName("tier")] string Tier,
-    [property: JsonPropertyName("max_profiles")] int? MaxProfiles,
-    [property: JsonPropertyName("device_hash")] string DeviceHash,
-    [property: JsonPropertyName("issued_at")] DateTimeOffset IssuedAtUtc,
-    [property: JsonPropertyName("expires_at")] DateTimeOffset? ExpiresAtUtc,
-    [property: JsonPropertyName("updates_until")] DateTimeOffset? UpdatesUntilUtc,
-    [property: JsonPropertyName("refresh_after")] DateTimeOffset RefreshAfterUtc,
-    [property: JsonPropertyName("offline_grace_until")] DateTimeOffset OfflineGraceUntilUtc);
+    int Version,
+    Guid Subject,
+    string Plan,
+    string InstallationHash,
+    long IssuedAt,
+    long ExpiresAt,
+    int MaxAccountProfiles = int.MaxValue,
+    int MaxServicesWithAccounts = int.MaxValue,
+    int MaxWorkspaceTabs = int.MaxValue,
+    bool AllowSecondaryWindows = true,
+    bool AllowCustomServices = true);
 
 public sealed record StoredLicenseState(
     string SignedToken,

@@ -1,72 +1,172 @@
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Win32;
 using Switchly.Application.Entitlements;
+using Switchly.Application.Security;
 
 namespace Switchly.Infrastructure.Entitlements;
 
 /// <summary>
-/// Produces a stable one-way SHA-256 device hash for Trial/License anti-abuse without exposing raw hardware IDs.
+/// Manages the persistent per-installation <see cref="Guid"/> and its one-way SHA-256 hex digest
+/// (<c>SHA256(installationId.ToString("D"))</c>) expected by the live <c>Switchly.Licensing.Api</c>.
+/// Automatically migrates an existing v1 installation ID from <c>%LOCALAPPDATA%\Switchly\Licensing\installation.id</c>
+/// on first run so returning Creator customers keep their activated device slot.
 /// </summary>
 public sealed class WindowsDeviceFingerprintProvider : IDeviceFingerprintProvider
 {
-    private const string AppSalt = "switchly-device-v1";
-    private readonly string _fallbackSeedPath;
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Switchly.InstallationId.v2");
+
+    private readonly string _installationFilePath;
+    private readonly ILocalDataProtector? _protector;
+    private readonly string? _legacyV1LicensingDir;
+    private readonly object _sync = new();
+    private Guid _cachedInstallationId;
     private string? _cachedHash;
 
-    public WindowsDeviceFingerprintProvider(string dataDirectory)
+    public WindowsDeviceFingerprintProvider(
+        string dataDirectory,
+        ILocalDataProtector? protector = null,
+        string? legacyV1LicensingDir = null)
     {
-        _fallbackSeedPath = Path.Combine(dataDirectory, "device-seed.bin");
+        _installationFilePath = Path.Combine(dataDirectory, "installation.dpapi");
+        _protector = protector;
+        _legacyV1LicensingDir = legacyV1LicensingDir;
+    }
+
+    public Guid GetInstallationId()
+    {
+        lock (_sync)
+        {
+            if (_cachedInstallationId != Guid.Empty)
+            {
+                return _cachedInstallationId;
+            }
+
+            if (TryReadPersistedId(out var existing))
+            {
+                _cachedInstallationId = existing;
+                return existing;
+            }
+
+            if (TryMigrateLegacyV1Id(out var migrated))
+            {
+                PersistId(migrated);
+                _cachedInstallationId = migrated;
+                return migrated;
+            }
+
+            var created = Guid.NewGuid();
+            PersistId(created);
+            _cachedInstallationId = created;
+            return created;
+        }
     }
 
     public string GetDeviceHash()
     {
-        if (_cachedHash is not null)
+        lock (_sync)
         {
+            if (_cachedHash is not null)
+            {
+                return _cachedHash;
+            }
+
+            var id = GetInstallationId();
+            _cachedHash = ComputeInstallationHash(id);
             return _cachedHash;
         }
-
-        var rawMachineId = TryReadWindowsMachineGuid() ?? GetOrCreateFallbackSeed();
-        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{AppSalt}:{rawMachineId}"));
-        _cachedHash = $"sha256:{Convert.ToHexString(hashBytes).ToLowerInvariant()}";
-        return _cachedHash;
     }
 
-    private static string? TryReadWindowsMachineGuid()
+    public static string ComputeInstallationHash(Guid installationId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(installationId.ToString("D"))))
+            .ToLowerInvariant();
+
+    private bool TryReadPersistedId(out Guid id)
     {
-        if (!OperatingSystem.IsWindows())
+        id = Guid.Empty;
+        if (!File.Exists(_installationFilePath))
         {
-            return null;
+            return false;
         }
 
         try
         {
-            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var key = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography", writable: false);
-            var guid = key?.GetValue("MachineGuid")?.ToString()?.Trim();
-            return string.IsNullOrWhiteSpace(guid) ? null : guid;
+            var raw = File.ReadAllBytes(_installationFilePath);
+            var protector = _protector ?? (OperatingSystem.IsWindows() ? new Security.WindowsDpapiProtector() : null);
+            var clear = protector is not null ? protector.Unprotect(raw, Entropy) : raw;
+
+            var text = Encoding.UTF8.GetString(clear).Trim();
+            return Guid.TryParse(text, out id) && id != Guid.Empty;
         }
         catch
         {
-            return null;
+            return false;
         }
     }
 
-    private string GetOrCreateFallbackSeed()
+    private bool TryMigrateLegacyV1Id(out Guid id)
     {
-        if (File.Exists(_fallbackSeedPath))
+        id = Guid.Empty;
+        if (!OperatingSystem.IsWindows())
         {
-            return Convert.ToHexString(File.ReadAllBytes(_fallbackSeedPath));
+            return false;
         }
 
-        var dir = Path.GetDirectoryName(_fallbackSeedPath);
-        if (!string.IsNullOrWhiteSpace(dir))
+        var v1Dir = _legacyV1LicensingDir ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Switchly",
+            "Licensing");
+        var v1Path = Path.Combine(v1Dir, "installation.id");
+        if (!File.Exists(v1Path))
         {
-            Directory.CreateDirectory(dir);
+            return false;
         }
 
-        var bytes = RandomNumberGenerator.GetBytes(32);
-        File.WriteAllBytes(_fallbackSeedPath, bytes);
-        return Convert.ToHexString(bytes);
+        try
+        {
+            var raw = File.ReadAllBytes(v1Path);
+            if (raw.Length is >= 32 and <= 40)
+            {
+                var plainText = Encoding.UTF8.GetString(raw).Trim();
+                if (Guid.TryParseExact(plainText, "D", out id) && id != Guid.Empty)
+                {
+                    return true;
+                }
+            }
+
+            // v1 DpapiSecretStore uses CryptUnprotectData with null optionalEntropy (entropy = default).
+            var protector = _protector ?? new Security.WindowsDpapiProtector();
+            var clear = protector.Unprotect(raw);
+            var text = Encoding.UTF8.GetString(clear).Trim();
+            return Guid.TryParse(text, out id) && id != Guid.Empty;
+        }
+        catch
+        {
+            id = Guid.Empty;
+            return false;
+        }
+    }
+
+    private void PersistId(Guid id)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(_installationFilePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            var clear = Encoding.UTF8.GetBytes(id.ToString("D"));
+            var protector = _protector ?? (OperatingSystem.IsWindows() ? new Security.WindowsDpapiProtector() : null);
+            var stored = protector is not null ? protector.Protect(clear, Entropy) : clear;
+
+            var tmp = $"{_installationFilePath}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllBytes(tmp, stored);
+            File.Move(tmp, _installationFilePath, overwrite: true);
+        }
+        catch
+        {
+            // Keep in-memory ID for current session if disk write fails.
+        }
     }
 }

@@ -9,7 +9,8 @@ namespace Switchly.Infrastructure.Entitlements;
 
 /// <summary>
 /// Persists the local signed license state wrapped in Windows DPAPI (CurrentUser) with domain entropy.
-/// Fails closed (returns null) if the file is missing, corrupted, or decrypted under a different Windows user.
+/// Optionally migrates legacy Switchly v1 tokens (<c>%LOCALAPPDATA%\Switchly\Licensing\account.token</c> &amp;
+/// <c>entitlement.token</c>) on first run so upgrading v1 Creator customers stay signed in seamlessly.
 /// </summary>
 public sealed class DpapiLicenseStore : ILicenseStore
 {
@@ -17,9 +18,15 @@ public sealed class DpapiLicenseStore : ILicenseStore
 
     private readonly string _filePath;
     private readonly ILocalDataProtector _protector;
+    private readonly string? _legacyV1LicensingDir;
     private readonly object _sync = new();
+    private bool _legacyImportChecked;
 
-    public DpapiLicenseStore(string filePath, ILocalDataProtector protector)
+    public DpapiLicenseStore(
+        string filePath,
+        ILocalDataProtector protector,
+        string? legacyV1LicensingDir = null,
+        bool importLegacyV1IfMissing = false)
     {
         if (string.IsNullOrWhiteSpace(filePath))
         {
@@ -28,6 +35,13 @@ public sealed class DpapiLicenseStore : ILicenseStore
 
         _filePath = filePath;
         _protector = protector;
+        _legacyV1LicensingDir = importLegacyV1IfMissing
+            ? (legacyV1LicensingDir ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Switchly",
+                "Licensing"))
+            : legacyV1LicensingDir;
+        _legacyImportChecked = !importLegacyV1IfMissing && legacyV1LicensingDir is null;
     }
 
     public StoredLicenseState? Load()
@@ -36,6 +50,16 @@ public sealed class DpapiLicenseStore : ILicenseStore
         {
             if (!File.Exists(_filePath))
             {
+                if (!_legacyImportChecked)
+                {
+                    _legacyImportChecked = true;
+                    if (TryImportLegacyV1State() is { } imported)
+                    {
+                        SaveCore(imported);
+                        return imported;
+                    }
+                }
+
                 return null;
             }
 
@@ -65,24 +89,8 @@ public sealed class DpapiLicenseStore : ILicenseStore
 
         lock (_sync)
         {
-            var dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrWhiteSpace(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
-            var plaintext = JsonSerializer.SerializeToUtf8Bytes(state);
-            try
-            {
-                var encrypted = _protector.Protect(plaintext, Entropy);
-                var tempPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
-                File.WriteAllBytes(tempPath, encrypted);
-                File.Move(tempPath, _filePath, overwrite: true);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(plaintext);
-            }
+            _legacyImportChecked = true;
+            SaveCore(state);
         }
     }
 
@@ -90,10 +98,83 @@ public sealed class DpapiLicenseStore : ILicenseStore
     {
         lock (_sync)
         {
+            _legacyImportChecked = true;
             if (File.Exists(_filePath))
             {
                 File.Delete(_filePath);
             }
+        }
+    }
+
+    private void SaveCore(StoredLicenseState state)
+    {
+        var dir = Path.GetDirectoryName(_filePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(state);
+        try
+        {
+            var encrypted = _protector.Protect(plaintext, Entropy);
+            var tempPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllBytes(tempPath, encrypted);
+            File.Move(tempPath, _filePath, overwrite: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    private StoredLicenseState? TryImportLegacyV1State()
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(_legacyV1LicensingDir) || !Directory.Exists(_legacyV1LicensingDir))
+        {
+            return null;
+        }
+
+        var sessionToken = TryUnprotectLegacyV1File(Path.Combine(_legacyV1LicensingDir, "account.token"));
+        var entitlementToken = TryUnprotectLegacyV1File(Path.Combine(_legacyV1LicensingDir, "entitlement.token"));
+
+        if (string.IsNullOrWhiteSpace(sessionToken) && string.IsNullOrWhiteSpace(entitlementToken))
+        {
+            return null;
+        }
+
+        return new StoredLicenseState(
+            SignedToken: entitlementToken ?? string.Empty,
+            SessionToken: sessionToken,
+            AccountEmail: null,
+            LastObservedUtc: DateTimeOffset.UtcNow);
+    }
+
+    private string? TryUnprotectLegacyV1File(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var raw = File.ReadAllBytes(path);
+            // v1 DpapiSecretStore uses CryptUnprotectData with null optionalEntropy (entropy = default).
+            var clear = _protector.Unprotect(raw);
+            try
+            {
+                var value = Encoding.UTF8.GetString(clear).Trim();
+                return string.IsNullOrWhiteSpace(value) ? null : value;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(clear);
+            }
+        }
+        catch
+        {
+            return null;
         }
     }
 }

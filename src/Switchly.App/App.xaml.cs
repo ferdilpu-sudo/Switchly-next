@@ -124,13 +124,17 @@ public partial class App : System.Windows.Application
         services.AddSingleton(licenseConfig);
         services.AddSingleton<ILocalDataProtector, WindowsDpapiProtector>();
         services.AddSingleton<ILicenseStore>(sp =>
-            new DpapiLicenseStore(Path.Combine(dataDirectory, "license.dpapi"), sp.GetRequiredService<ILocalDataProtector>()));
-        services.AddSingleton<IDeviceFingerprintProvider>(_ => new WindowsDeviceFingerprintProvider(dataDirectory));
+            new DpapiLicenseStore(
+                Path.Combine(dataDirectory, "license.dpapi"),
+                sp.GetRequiredService<ILocalDataProtector>(),
+                importLegacyV1IfMissing: true));
+        services.AddSingleton<IDeviceFingerprintProvider>(sp =>
+            new WindowsDeviceFingerprintProvider(dataDirectory, sp.GetRequiredService<ILocalDataProtector>()));
         services.AddSingleton<ILicenseApiClient>(_ => new HttpLicenseApiClient(licenseConfig));
         if (licenseConfig.IsConfigured)
         {
             services.AddSingleton<ILicenseTokenVerifier>(_ =>
-                new Ed25519LicenseTokenVerifier(licenseConfig.Ed25519PublicKeyBase64));
+                new EcdsaLicenseTokenVerifier(licenseConfig.PublicKeyBase64));
         }
 
         if (licenseConfig.IsConfigured && licenseConfig.EnforceCommercialLimits)
@@ -292,6 +296,9 @@ public partial class App : System.Windows.Application
         MainWindow = mainWindow;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         mainWindow.Show();
+
+        // Silently renew cached Creator offline entitlement token when signed in and online.
+        _ = Services.GetRequiredService<LicenseAccountService>().RefreshInBackgroundAsync();
     }
 
     protected override void OnExit(ExitEventArgs e)

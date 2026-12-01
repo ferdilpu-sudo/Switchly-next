@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.0 Released** (`TASK-001`..`043` + `D1`..`D18` complete; **148/148 desktop + 5/5 server tests PASS**; CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.1 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D19` complete; **149/149 desktop + 5/5 server tests PASS**; live `https://api.switchly.site` Creator licensing & Midtrans billing active; CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -124,4 +124,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-**v2.0.0 (`2.0.0.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution.** Next planned post-v2.0.0 iteration (`v2.0.1`, per `D18`): deploy `server/Switchly.LicenseApi` v2 (e.g., `https://api-v2.switchly.site`), embed `SWITCHLY_ED25519_PUBLIC_KEY` and set `EmbeddedEnforceCommercialLimits = true` in `HttpLicenseApiClient.cs` to activate optional OTP login, 7-day Pro Trial, and Midtrans Snap billing.
+**v2.0.1 (`2.0.1.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, integrated directly with the live production `Switchly.Licensing.Api` (`https://api.switchly.site`) for Free (max 5 active profiles) and Switchly Creator (`Rp 35.000/month` or `Rp 350.000/year` via Midtrans Snap, max 2 PCs, ECDSA P-256 offline tokens, automatic v1 DPAPI migration per `D19`).

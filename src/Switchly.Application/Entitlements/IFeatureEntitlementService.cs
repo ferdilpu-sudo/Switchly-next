@@ -11,8 +11,8 @@ public interface IFeatureEntitlementService
     FeatureEntitlementDecision CanCreateProfile(int currentActiveProfileCount);
 
     /// <summary>
-    /// Supports non-destructive graceful downgrade (D16): when a Trial/Pro plan expires,
-    /// existing profiles beyond the Free quota are not deleted; only the first N profiles
+    /// Supports non-destructive graceful downgrade (D16/D19): when a Creator subscription expires,
+    /// existing profiles beyond the Free quota are never deleted; only the first N profiles
     /// remain openable until the user upgrades or archives excess profiles.
     /// </summary>
     FeatureEntitlementDecision CanOpenProfile(Guid profileId, IReadOnlyList<Guid> orderedActiveProfileIds);
@@ -34,5 +34,7 @@ public interface ILicenseStore
 
 public interface IDeviceFingerprintProvider
 {
+    Guid GetInstallationId();
+
     string GetDeviceHash();
 }

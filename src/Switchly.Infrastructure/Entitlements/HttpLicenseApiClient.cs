@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -6,7 +7,8 @@ using Switchly.Application.Entitlements;
 namespace Switchly.Infrastructure.Entitlements;
 
 /// <summary>
-/// HTTPS client for Switchly.LicenseApi hosted on Oracle Cloud Always Free Ampere A1 (D16).
+/// HTTPS client for the live production <c>Switchly.Licensing.Api</c> (<c>https://api.switchly.site</c>, D19).
+/// Pins the production ECDSA P-256 public key (SHA-256 fingerprint <c>DC9E5634D92538F338D0058CDFBA39D8221CD073FCB910B1565BE9966FE1A782</c>).
 /// </summary>
 public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 {
@@ -30,33 +32,43 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
     public void Dispose() => _httpClient.Dispose();
 
-    public async Task<LicenseApiOutcome> RequestOtpAsync(string email, CancellationToken ct = default)
+    public async Task<OtpRequestApiResult> RequestOtpAsync(string email, CancellationToken ct = default)
     {
         if (!IsConfigured)
         {
-            return new LicenseApiOutcome(false, "Server lisensi belum dikonfigurasi pada build ini.");
+            return new OtpRequestApiResult(false, Message: "Server lisensi belum dikonfigurasi.");
         }
 
         try
         {
-            using var resp = await PostJsonAsync("/v1/auth/otp/request", new { email }, null, ct);
+            using var resp = await SendJsonAsync(HttpMethod.Post, "/v1/auth/request-code", new { email }, null, ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            return resp.IsSuccessStatusCode
-                ? new LicenseApiOutcome(true, ExtractString(body, "message") ?? "Kode OTP terkirim.")
-                : new LicenseApiOutcome(false, ExtractString(body, "error") ?? $"Gagal meminta OTP ({(int)resp.StatusCode}).");
+            if (!resp.IsSuccessStatusCode)
+            {
+                return new OtpRequestApiResult(false, Message: MapApiError(resp.StatusCode, body, "Gagal mengirim kode OTP."));
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("challenge_id", out var chProp) || !chProp.TryGetGuid(out var challengeId))
+            {
+                return new OtpRequestApiResult(false, Message: "Respons server lisensi tidak valid.");
+            }
+
+            var resolvedEmail = TryGetString(root, "email") ?? email;
+            return new OtpRequestApiResult(
+                Succeeded: true,
+                ChallengeId: challengeId,
+                Email: resolvedEmail,
+                Message: $"Kode OTP 6 digit telah dikirim ke {resolvedEmail}.");
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return new LicenseApiOutcome(false, "Tidak dapat terhubung ke server lisensi. Periksa koneksi internet Anda.");
+            return new OtpRequestApiResult(false, Message: "Tidak dapat terhubung ke server lisensi. Periksa koneksi internet Anda.");
         }
     }
 
-    public async Task<OtpVerifyApiResult> VerifyOtpAsync(
-        string email,
-        string code,
-        string deviceHash,
-        string deviceLabel,
-        CancellationToken ct = default)
+    public async Task<OtpVerifyApiResult> VerifyOtpAsync(Guid challengeId, string code, CancellationToken ct = default)
     {
         if (!IsConfigured)
         {
@@ -65,24 +77,27 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
         try
         {
-            using var resp = await PostJsonAsync(
-                "/v1/auth/otp/verify",
-                new { email, code, deviceHash, deviceLabel },
+            using var resp = await SendJsonAsync(
+                HttpMethod.Post,
+                "/v1/auth/verify-code",
+                new { challengeId, code },
                 null,
                 ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
             {
-                return new OtpVerifyApiResult(false, ErrorMessage: ExtractString(body, "error") ?? "Verifikasi OTP gagal.");
+                var err = resp.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Kode OTP salah atau sudah kedaluwarsa."
+                    : MapApiError(resp.StatusCode, body, "Verifikasi kode OTP gagal.");
+                return new OtpVerifyApiResult(false, ErrorMessage: err);
             }
 
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
             return new OtpVerifyApiResult(
                 Succeeded: true,
-                SessionToken: TryGetString(root, "session_token"),
-                EntitlementToken: TryGetString(root, "entitlement_token"),
-                TrialEligible: root.TryGetProperty("trial_eligible", out var te) && te.ValueKind == JsonValueKind.True);
+                Email: TryGetString(root, "email"),
+                SessionToken: TryGetString(root, "access_token"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -90,50 +105,86 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
         }
     }
 
-    public async Task<TrialStartApiResult> StartTrialAsync(
+    public async Task<string?> GetCurrentAccountEmailAsync(string sessionToken, CancellationToken ct = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(sessionToken))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var resp = await SendJsonAsync(HttpMethod.Get, "/v1/auth/me", null, sessionToken, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            return TryGetString(doc.RootElement, "email");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<DeviceActivationApiResult> ActivateDeviceAsync(
         string sessionToken,
-        string deviceHash,
+        Guid installationId,
         string deviceLabel,
         CancellationToken ct = default)
     {
         if (!IsConfigured)
         {
-            return new TrialStartApiResult(false, ErrorMessage: "Server lisensi belum dikonfigurasi.");
+            return new DeviceActivationApiResult(DeviceActivationStatus.Unavailable, ErrorMessage: "Server lisensi belum dikonfigurasi.");
         }
 
         try
         {
-            using var resp = await PostJsonAsync(
-                "/v1/trial/start",
-                new { deviceHash, deviceLabel },
+            using var resp = await SendJsonAsync(
+                HttpMethod.Post,
+                "/v1/licensing/devices/activate",
+                new { installationId, deviceName = deviceLabel },
                 sessionToken,
                 ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            if (!resp.IsSuccessStatusCode)
+
+            if (resp.IsSuccessStatusCode)
             {
-                return new TrialStartApiResult(false, ErrorMessage: ExtractString(body, "error") ?? "Gagal mengaktifkan Trial Pro.");
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                DateTimeOffset? expires = root.TryGetProperty("expires_at", out var exp) && exp.TryGetInt64(out var unix)
+                    ? DateTimeOffset.FromUnixTimeSeconds(unix)
+                    : null;
+                return new DeviceActivationApiResult(
+                    DeviceActivationStatus.Activated,
+                    EntitlementToken: TryGetString(root, "entitlement_token"),
+                    ExpiresAtUtc: expires);
             }
 
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            DateTimeOffset? expires = root.TryGetProperty("trial_expires_at_utc", out var exp)
-                && exp.TryGetDateTimeOffset(out var dto) ? dto : null;
-
-            return new TrialStartApiResult(
-                Succeeded: true,
-                EntitlementToken: TryGetString(root, "entitlement_token"),
-                TrialExpiresAtUtc: expires);
+            return resp.StatusCode switch
+            {
+                HttpStatusCode.Forbidden => new DeviceActivationApiResult(DeviceActivationStatus.SubscriptionRequired),
+                HttpStatusCode.Conflict => new DeviceActivationApiResult(DeviceActivationStatus.DeviceLimitReached),
+                HttpStatusCode.Unauthorized => new DeviceActivationApiResult(DeviceActivationStatus.Unauthorized),
+                _ => new DeviceActivationApiResult(
+                    DeviceActivationStatus.Unavailable,
+                    ErrorMessage: MapApiError(resp.StatusCode, body, "Gagal mengaktifkan perangkat.")),
+            };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return new TrialStartApiResult(false, ErrorMessage: "Gagal menghubungi server lisensi.");
+            return new DeviceActivationApiResult(
+                DeviceActivationStatus.Unavailable,
+                ErrorMessage: "Tidak dapat terhubung ke server lisensi.");
         }
     }
 
     public async Task<RefreshApiResult> RefreshEntitlementAsync(
         string sessionToken,
-        string deviceHash,
-        string deviceLabel,
+        Guid installationId,
         CancellationToken ct = default)
     {
         if (!IsConfigured)
@@ -143,23 +194,34 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
         try
         {
-            using var resp = await PostJsonAsync(
-                "/v1/entitlement/refresh",
-                new { deviceHash, deviceLabel },
+            using var resp = await SendJsonAsync(
+                HttpMethod.Get,
+                $"/v1/licensing/entitlement?installationId={installationId:D}",
+                null,
                 sessionToken,
                 ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
-            if (!resp.IsSuccessStatusCode)
+
+            if (resp.IsSuccessStatusCode)
             {
-                return new RefreshApiResult(false, ErrorMessage: ExtractString(body, "error") ?? "Gagal memperbarui status lisensi.");
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                return new RefreshApiResult(
+                    Succeeded: true,
+                    EntitlementToken: TryGetString(root, "entitlement_token"));
             }
 
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            return new RefreshApiResult(
-                Succeeded: true,
-                EntitlementToken: TryGetString(root, "entitlement_token"),
-                TrialEligible: root.TryGetProperty("trial_eligible", out var te) && te.ValueKind == JsonValueKind.True);
+            if (resp.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return new RefreshApiResult(false, ErrorMessage: "Sesi akun berakhir.", IsUnauthorized: true);
+            }
+
+            if (resp.StatusCode == HttpStatusCode.Forbidden)
+            {
+                return new RefreshApiResult(false, ErrorMessage: "Perangkat atau langganan belum aktif.", IsSubscriptionInactive: true);
+            }
+
+            return new RefreshApiResult(false, ErrorMessage: MapApiError(resp.StatusCode, body, "Gagal memperbarui status lisensi."));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
@@ -169,7 +231,7 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
     public async Task<CheckoutApiResult> CreateCheckoutAsync(
         string sessionToken,
-        string planCode,
+        string cadence,
         CancellationToken ct = default)
     {
         if (!IsConfigured)
@@ -179,15 +241,16 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
         try
         {
-            using var resp = await PostJsonAsync(
+            using var resp = await SendJsonAsync(
+                HttpMethod.Post,
                 "/v1/billing/checkout",
-                new { planCode },
+                new { cadence },
                 sessionToken,
                 ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
             if (!resp.IsSuccessStatusCode)
             {
-                return new CheckoutApiResult(false, ErrorMessage: ExtractString(body, "error") ?? "Gagal membuat link pembayaran Midtrans.");
+                return new CheckoutApiResult(false, ErrorMessage: MapApiError(resp.StatusCode, body, "Gagal membuat link pembayaran Midtrans."));
             }
 
             using var doc = JsonDocument.Parse(body);
@@ -195,15 +258,18 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
             return new CheckoutApiResult(
                 Succeeded: true,
                 OrderId: TryGetString(root, "order_id"),
-                CheckoutUrl: TryGetString(root, "checkout_url"));
+                CheckoutUrl: TryGetString(root, "redirect_url"));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {
-            return new CheckoutApiResult(false, ErrorMessage: "Gagal membuat transaksi Midtrans.");
+            return new CheckoutApiResult(false, ErrorMessage: "Gagal membuat transaksi Midtrans. Periksa koneksi internet Anda.");
         }
     }
 
-    public async Task<IReadOnlyList<ActiveDeviceDto>> ListDevicesAsync(string sessionToken, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ActiveDeviceDto>> ListDevicesAsync(
+        string sessionToken,
+        Guid installationId,
+        CancellationToken ct = default)
     {
         if (!IsConfigured)
         {
@@ -212,9 +278,12 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Get, $"{_baseUrl}/v1/devices");
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessionToken);
-            using var resp = await _httpClient.SendAsync(req, ct);
+            using var resp = await SendJsonAsync(
+                HttpMethod.Get,
+                $"/v1/licensing/devices?installationId={installationId:D}",
+                null,
+                sessionToken,
+                ct);
             if (!resp.IsSuccessStatusCode)
             {
                 return Array.Empty<ActiveDeviceDto>();
@@ -227,14 +296,17 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
             {
                 foreach (var item in doc.RootElement.EnumerateArray())
                 {
-                    if (item.TryGetProperty("id", out var idProp) && idProp.TryGetGuid(out var id))
+                    if (item.TryGetProperty("device_id", out var idProp) && idProp.TryGetGuid(out var id))
                     {
+                        var seen = item.TryGetProperty("last_seen_at", out var seenProp) && seenProp.TryGetInt64(out var unix) && unix > 0
+                            ? DateTimeOffset.FromUnixTimeSeconds(unix)
+                            : DateTimeOffset.UtcNow;
+
                         list.Add(new ActiveDeviceDto(
                             Id: id,
-                            DeviceLabel: TryGetString(item, "device_label") ?? "Windows PC",
-                            ActivatedAtUtc: item.TryGetProperty("activated_at_utc", out var act) && act.TryGetDateTimeOffset(out var actDto) ? actDto : DateTimeOffset.MinValue,
-                            LastSeenUtc: item.TryGetProperty("last_seen_utc", out var seen) && seen.TryGetDateTimeOffset(out var seenDto) ? seenDto : DateTimeOffset.MinValue,
-                            IsCurrentSession: item.TryGetProperty("is_current_session", out var cur) && cur.ValueKind == JsonValueKind.True));
+                            DeviceLabel: TryGetString(item, "device_name") ?? "Windows PC",
+                            LastSeenUtc: seen,
+                            IsCurrentSession: item.TryGetProperty("is_current", out var cur) && cur.ValueKind == JsonValueKind.True));
                     }
                 }
             }
@@ -256,13 +328,16 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
         try
         {
-            using var req = new HttpRequestMessage(HttpMethod.Delete, $"{_baseUrl}/v1/devices/{deviceId}");
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sessionToken);
-            using var resp = await _httpClient.SendAsync(req, ct);
+            using var resp = await SendJsonAsync(
+                HttpMethod.Post,
+                $"/v1/licensing/devices/{deviceId:D}/deactivate",
+                null,
+                sessionToken,
+                ct);
             var body = await resp.Content.ReadAsStringAsync(ct);
             return resp.IsSuccessStatusCode
-                ? new LicenseApiOutcome(true, ExtractString(body, "message") ?? "Perangkat dinonaktifkan.")
-                : new LicenseApiOutcome(false, ExtractString(body, "error") ?? "Gagal menonaktifkan perangkat.");
+                ? new LicenseApiOutcome(true, "Perangkat berhasil dinonaktifkan.")
+                : new LicenseApiOutcome(false, MapApiError(resp.StatusCode, body, "Gagal menonaktifkan perangkat."));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -279,30 +354,29 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
 
         try
         {
-            using var resp = await PostJsonAsync("/v1/auth/logout", new { }, sessionToken, ct);
+            using var resp = await SendJsonAsync(HttpMethod.Post, "/v1/auth/logout", null, sessionToken, ct);
         }
         catch
         {
         }
     }
 
-    // Compile-time pinned GA trust anchor (#6). Populate EmbeddedPublicKeyBase64 and set
-    // EmbeddedEnforceCommercialLimits = true when cutting the commercial GA release.
-    private const string EmbeddedApiBaseUrl = "https://api.switchly.site";
-    private const string EmbeddedPublicKeyBase64 = "";
-    private const bool EmbeddedEnforceCommercialLimits = false;
+    // Compile-time pinned production trust anchor for https://api.switchly.site (ECDSA P-256 SHA-256,
+    // SHA-256 PEM fingerprint DC9E5634D92538F338D0058CDFBA39D8221CD073FCB910B1565BE9966FE1A782).
+    public const string EmbeddedApiBaseUrl = "https://api.switchly.site";
+    public const string EmbeddedPublicKeyBase64 =
+        "LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFOExGc214aGNqcHhCVjZQbUFQMkhvWGtWNGl5SQpTQ2FTU3kxbkRhbkZVaklDRFhBUmtXaTgydktVS1JpQ3dWLzNmR3BzUVpIaXkwbkZqdGdYQUNUZXdRPT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0t";
+    public const bool EmbeddedEnforceCommercialLimits = true;
 
     public static LicenseClientConfig LoadConfigFromDiskOrEnvironment(string dataDirectory)
     {
 #if DEBUG
-        // Allow local/staging overrides only in DEBUG builds so Release builds cannot have their
-        // Ed25519 trust anchor or enforcement flag tampered via %LOCALAPPDATA% or env vars (#6).
         var envUrl = Environment.GetEnvironmentVariable("SWITCHLY_LICENSE_API_URL");
-        var envPub = Environment.GetEnvironmentVariable("SWITCHLY_ED25519_PUBLIC_KEY");
-        var envEnforce = string.Equals(
-            Environment.GetEnvironmentVariable("SWITCHLY_ENFORCE_LICENSING"),
-            "true",
-            StringComparison.OrdinalIgnoreCase);
+        var envPub = Environment.GetEnvironmentVariable("SWITCHLY_ENTITLEMENT_PUBLIC_KEY_B64");
+        var envEnforceRaw = Environment.GetEnvironmentVariable("SWITCHLY_ENFORCE_LICENSING");
+        var envEnforce = string.IsNullOrWhiteSpace(envEnforceRaw)
+            ? EmbeddedEnforceCommercialLimits
+            : string.Equals(envEnforceRaw, "true", StringComparison.OrdinalIgnoreCase);
 
         if (!string.IsNullOrWhiteSpace(envUrl) && !string.IsNullOrWhiteSpace(envPub))
         {
@@ -317,15 +391,15 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
                 var json = File.ReadAllText(configPath);
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
-                var url = TryGetString(root, "api_base_url") ?? string.Empty;
-                var pub = TryGetString(root, "ed25519_public_key") ?? string.Empty;
+                var url = TryGetString(root, "api_base_url") ?? EmbeddedApiBaseUrl;
+                var pub = TryGetString(root, "ecdsa_public_key_b64") ?? EmbeddedPublicKeyBase64;
                 var enforce = root.TryGetProperty("enforce_commercial_limits", out var enf)
-                    && enf.ValueKind == JsonValueKind.True;
+                    ? enf.ValueKind == JsonValueKind.True
+                    : EmbeddedEnforceCommercialLimits;
                 return new LicenseClientConfig(url, pub, enforce);
             }
             catch
             {
-                // Ignore malformed optional local config and remain in Free Beta mode.
             }
         }
 #endif
@@ -333,12 +407,20 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
         return new LicenseClientConfig(EmbeddedApiBaseUrl, EmbeddedPublicKeyBase64, EmbeddedEnforceCommercialLimits);
     }
 
-    private async Task<HttpResponseMessage> PostJsonAsync(string path, object body, string? bearerToken, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendJsonAsync(
+        HttpMethod method,
+        string path,
+        object? body,
+        string? bearerToken,
+        CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}{path}")
+        using var req = new HttpRequestMessage(method, $"{_baseUrl}{path}");
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        if (body is not null)
         {
-            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
-        };
+            req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        }
 
         if (!string.IsNullOrWhiteSpace(bearerToken))
         {
@@ -346,6 +428,22 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
         }
 
         return await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
+    }
+
+    private static string MapApiError(HttpStatusCode statusCode, string body, string fallback)
+    {
+        var code = ExtractString(body, "error");
+        return code switch
+        {
+            "invalid_email" => "Format alamat email tidak valid.",
+            "invalid_code" => "Kode OTP harus berupa 6 digit angka.",
+            "too_many_requests" => "Terlalu banyak permintaan kode OTP. Silakan tunggu beberapa menit lalu coba lagi.",
+            "device_limit_reached" => "Batas maksimal 2 perangkat aktif tercapai.",
+            "creator_subscription_required" => "Akun ini belum memiliki langganan Switchly Creator yang aktif.",
+            _ when statusCode == HttpStatusCode.TooManyRequests => "Terlalu banyak percobaan. Silakan tunggu beberapa menit.",
+            _ when statusCode == HttpStatusCode.ServiceUnavailable => "Layanan pengiriman email OTP sedang sibuk. Coba sesaat lagi.",
+            _ => ExtractString(body, "detail") ?? fallback,
+        };
     }
 
     private static string? ExtractString(string json, string propertyName)

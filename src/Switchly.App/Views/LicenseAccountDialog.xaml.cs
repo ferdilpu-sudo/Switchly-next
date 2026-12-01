@@ -18,7 +18,14 @@ public partial class LicenseAccountDialog : Window
         _accountService = accountService;
         _initialReason = initialReason;
         RefreshUiState();
+        Loaded += async (_, _) => await LoadDevicesIfSignedInAsync();
     }
+
+    private sealed record DeviceRowViewModel(
+        Guid Id,
+        string DisplayLabel,
+        string LastSeenDisplay,
+        bool IsCurrentSession);
 
     private void SetBusy(bool busy)
     {
@@ -26,11 +33,9 @@ public partial class LicenseAccountDialog : Window
         var canCallApi = !busy && _accountService.IsBackendConfigured;
         SendOtpButton.IsEnabled = canCallApi;
         VerifyOtpButton.IsEnabled = canCallApi;
-        StartTrialButton.IsEnabled = !busy;
-        CheckoutMonthlyButton.IsEnabled = !busy;
-        CheckoutAnnualButton.IsEnabled = !busy;
-        CheckoutPerpetualButton.IsEnabled = !busy;
-        RefreshLicenseButton.IsEnabled = !busy;
+        CheckoutMonthlyButton.IsEnabled = canCallApi;
+        CheckoutAnnualButton.IsEnabled = canCallApi;
+        RefreshLicenseButton.IsEnabled = canCallApi;
         SignOutButton.IsEnabled = !busy;
     }
 
@@ -49,7 +54,7 @@ public partial class LicenseAccountDialog : Window
         else if (!_accountService.IsBackendConfigured)
         {
             InfoBanner.Visibility = Visibility.Visible;
-            InfoBannerText.Text = "Mode Gratis Penuh aktif (tanpa batas profil dan tanpa perlu akun). Seluruh fitur berjalan 100% lokal di perangkat Anda; dukungan akun & paket Pro akan hadir pada pembaruan berikutnya.";
+            InfoBannerText.Text = "Server lisensi belum dikonfigurasi pada build ini.";
         }
         else
         {
@@ -64,30 +69,53 @@ public partial class LicenseAccountDialog : Window
 
         if (isSignedIn && stored is not null)
         {
-            SignedInEmailText.Text = stored.AccountEmail ?? "Akun Switchly";
-            AccountSubtitleText.Text = "Lisensi terverifikasi secara lokal dan tetap aktif saat perangkat offline.";
+            SignedInEmailText.Text = string.IsNullOrWhiteSpace(stored.AccountEmail)
+                ? $"Akun Switchly ({_accountService.GetDeviceLabel()})"
+                : stored.AccountEmail;
 
-            LicenseExpiryText.Text = snapshot.ActiveTier switch
-            {
-                SubscriptionTier.ProPerpetual => snapshot.UpdatesUntilUtc is { } upd
-                    ? $"Pro Perpetual • Gratis update hingga {upd.ToLocalTime():dd MMM yyyy}"
-                    : "Pro Perpetual • Aktif selamanya",
-                SubscriptionTier.ProSubscription when snapshot.ExpiresAtUtc is { } exp =>
-                    $"Pro Langganan • Aktif hingga {exp.ToLocalTime():dd MMM yyyy}",
-                SubscriptionTier.TrialPro when snapshot.ExpiresAtUtc is { } exp =>
-                    $"Trial Pro 7 Hari • Berakhir {exp.ToLocalTime():dd MMM yyyy HH:mm}",
-                _ => $"Paket {snapshot.DisplayBadge}",
-            };
+            var isCreator = snapshot.ActiveTier is SubscriptionTier.Pro or SubscriptionTier.ProSubscription or SubscriptionTier.ProPerpetual;
+            AccountSubtitleText.Text = isCreator
+                ? "Switchly Creator aktif — profil tanpa batas & tetap berjalan saat offline."
+                : "Masuk sebagai akun Free. Pilih paket Creator atau klik Aktifkan jika sudah membayar.";
 
-            StartTrialButton.Visibility = snapshot.ActiveTier is SubscriptionTier.Free or SubscriptionTier.FreeBeta
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+            LicenseExpiryText.Text = isCreator && snapshot.ExpiresAtUtc is { } exp
+                ? $"Switchly Creator • Aktif (Offline token berlaku hingga {exp.ToLocalTime():dd MMM yyyy HH:mm})"
+                : "Paket Free (Maks. 5 Profil Aktif) • Belum ada lisensi Creator aktif di PC ini";
         }
         else
         {
-            AccountSubtitleText.Text = snapshot.ActiveTier == SubscriptionTier.FreeBeta
-                ? "Anda sedang menggunakan Switchly Mode Gratis Penuh tanpa perlu akun."
-                : "Mode Free (maks. 5 profil) berjalan 100% lokal tanpa login.";
+            AccountSubtitleText.Text = "Mode Free (maks. 5 profil aktif) berjalan 100% lokal tanpa login.";
+        }
+    }
+
+    private async Task LoadDevicesIfSignedInAsync()
+    {
+        var stored = _accountService.GetStoredState();
+        if (stored is null || string.IsNullOrWhiteSpace(stored.SessionToken) || !_accountService.IsBackendConfigured)
+        {
+            DevicesItemsControl.ItemsSource = null;
+            DevicesEmptyText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        try
+        {
+            var devices = await _accountService.ListDevicesAsync();
+            var rows = devices
+                .Select(d => new DeviceRowViewModel(
+                    d.Id,
+                    d.IsCurrentSession ? $"{d.DeviceLabel} (Perangkat ini)" : d.DeviceLabel,
+                    $"Terakhir aktif: {d.LastSeenUtc.ToLocalTime():dd MMM yyyy HH:mm}",
+                    d.IsCurrentSession))
+                .ToList();
+
+            DevicesItemsControl.ItemsSource = rows;
+            DevicesEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch
+        {
+            DevicesItemsControl.ItemsSource = null;
+            DevicesEmptyText.Visibility = Visibility.Visible;
         }
     }
 
@@ -124,7 +152,7 @@ public partial class LicenseAccountDialog : Window
         }
 
         SetBusy(true);
-        StatusText.Text = "Mengirim kode OTP ke email...";
+        StatusText.Text = "Mengirim kode OTP 6 digit ke email...";
         try
         {
             var result = await _accountService.RequestOtpAsync(email);
@@ -154,52 +182,23 @@ public partial class LicenseAccountDialog : Window
 
         var email = EmailTextBox.Text.Trim();
         var code = OtpCodeTextBox.Text.Trim();
-        if (code.Length != 6)
+        if (code.Length != 6 || !code.All(char.IsAsciiDigit))
         {
-            StatusText.Text = "Masukkan kode OTP 6 digit.";
+            StatusText.Text = "Masukkan kode OTP 6 digit angka dari email Anda.";
             return;
         }
 
         SetBusy(true);
-        StatusText.Text = "Memverifikasi OTP...";
+        StatusText.Text = "Memverifikasi kode OTP & memeriksa lisensi Creator...";
         try
         {
-            var result = await _accountService.VerifyOtpAsync(email, code);
-            if (!result.Succeeded)
-            {
-                StatusText.Text = result.ErrorMessage ?? "Verifikasi OTP gagal.";
-                return;
-            }
-
-            StatusText.Text = "Berhasil masuk! Status lisensi diperbarui.";
-            RefreshUiState();
-        }
-        catch (Exception ex)
-        {
-            StatusText.Text = $"Terjadi kesalahan: {ex.Message}";
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-    }
-
-    private async void OnStartTrialClick(object sender, RoutedEventArgs e)
-    {
-        if (_isBusy)
-        {
-            return;
-        }
-
-        SetBusy(true);
-        StatusText.Text = "Mengaktifkan Trial Pro 7 hari...";
-        try
-        {
-            var result = await _accountService.StartTrialAsync();
+            var result = await _accountService.VerifyOtpAndActivateAsync(email, code);
             StatusText.Text = result.Succeeded
-                ? "Trial Pro 7 hari aktif! Semua fitur Pro sudah terbuka."
-                : result.ErrorMessage ?? "Gagal mengaktifkan Trial Pro.";
+                ? (result.StatusMessage ?? "Berhasil masuk! Status lisensi diperbarui.")
+                : (result.ErrorMessage ?? "Verifikasi OTP gagal.");
+
             RefreshUiState();
+            await LoadDevicesIfSignedInAsync();
         }
         catch (Exception ex)
         {
@@ -211,13 +210,11 @@ public partial class LicenseAccountDialog : Window
         }
     }
 
-    private async void OnCheckoutMonthlyClick(object sender, RoutedEventArgs e) => await StartCheckoutAsync("pro_monthly");
+    private async void OnCheckoutMonthlyClick(object sender, RoutedEventArgs e) => await StartCheckoutAsync("monthly");
 
-    private async void OnCheckoutAnnualClick(object sender, RoutedEventArgs e) => await StartCheckoutAsync("pro_annual");
+    private async void OnCheckoutAnnualClick(object sender, RoutedEventArgs e) => await StartCheckoutAsync("annual");
 
-    private async void OnCheckoutPerpetualClick(object sender, RoutedEventArgs e) => await StartCheckoutAsync("pro_perpetual");
-
-    private async Task StartCheckoutAsync(string planCode)
+    private async Task StartCheckoutAsync(string cadence)
     {
         if (_isBusy)
         {
@@ -225,10 +222,10 @@ public partial class LicenseAccountDialog : Window
         }
 
         SetBusy(true);
-        StatusText.Text = "Membuat halaman pembayaran Midtrans (QRIS/VA)...";
+        StatusText.Text = "Membuat halaman pembayaran Midtrans (QRIS / Virtual Account / E-Wallet)...";
         try
         {
-            var result = await _accountService.StartCheckoutAsync(planCode);
+            var result = await _accountService.StartCheckoutAsync(cadence);
             if (!result.Succeeded || string.IsNullOrWhiteSpace(result.CheckoutUrl))
             {
                 StatusText.Text = result.ErrorMessage ?? "Gagal membuka halaman pembayaran.";
@@ -240,7 +237,7 @@ public partial class LicenseAccountDialog : Window
                 FileName = result.CheckoutUrl,
                 UseShellExecute = true,
             });
-            StatusText.Text = $"Halaman pembayaran Midtrans dibuka (Order {result.OrderId}). Setelah selesai bayar, klik 'Perbarui Status Lisensi'.";
+            StatusText.Text = $"Halaman pembayaran Midtrans dibuka (Order {result.OrderId}). Setelah selesai bayar, klik 'Aktifkan / Perbarui Status Lisensi'.";
         }
         catch (Exception ex)
         {
@@ -260,14 +257,41 @@ public partial class LicenseAccountDialog : Window
         }
 
         SetBusy(true);
-        StatusText.Text = "Memeriksa status lisensi terbaru...";
+        StatusText.Text = "Memeriksa & mengaktifkan lisensi Switchly Creator...";
         try
         {
             var result = await _accountService.RefreshAsync();
             StatusText.Text = result.Succeeded
-                ? "Status lisensi berhasil diperbarui."
-                : result.ErrorMessage ?? "Gagal memperbarui status lisensi.";
+                ? (result.StatusMessage ?? "Status lisensi berhasil diperbarui.")
+                : (result.ErrorMessage ?? "Gagal memperbarui status lisensi.");
             RefreshUiState();
+            await LoadDevicesIfSignedInAsync();
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Terjadi kesalahan: {ex.Message}";
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnDeactivateDeviceClick(object sender, RoutedEventArgs e)
+    {
+        if (_isBusy || sender is not FrameworkElement { Tag: DeviceRowViewModel row })
+        {
+            return;
+        }
+
+        SetBusy(true);
+        StatusText.Text = $"Menonaktifkan perangkat '{row.DisplayLabel}'...";
+        try
+        {
+            var res = await _accountService.RevokeDeviceAsync(row.Id, row.IsCurrentSession);
+            StatusText.Text = res.Message ?? (res.Succeeded ? "Perangkat dinonaktifkan." : "Gagal menonaktifkan perangkat.");
+            RefreshUiState();
+            await LoadDevicesIfSignedInAsync();
         }
         catch (Exception ex)
         {
@@ -292,7 +316,9 @@ public partial class LicenseAccountDialog : Window
             await _accountService.SignOutAsync();
             OtpVerifyRow.Visibility = Visibility.Collapsed;
             OtpCodeTextBox.Clear();
-            StatusText.Text = "Berhasil keluar. Semua profil lokal Anda tetap aman.";
+            DevicesItemsControl.ItemsSource = null;
+            DevicesEmptyText.Visibility = Visibility.Visible;
+            StatusText.Text = "Berhasil keluar. Semua profil lokal Anda tetap aman di perangkat ini.";
             RefreshUiState();
         }
         finally

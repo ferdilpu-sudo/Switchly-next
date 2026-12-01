@@ -1,6 +1,6 @@
 # Panduan Pengguna & Dukungan — Switchly
 
-**Versi:** `2.0.0`  
+**Versi:** `2.0.1`  
 **OS Resmi:** Windows 11 x64 *(Windows 10 tidak didukung secara resmi)*  
 **Prasyarat:** Tidak diperlukan instalasi runtime terpisah untuk paket resmi Microsoft Store, Setup EXE, maupun Portable ZIP self-contained.
 
@@ -10,8 +10,8 @@
 
 Anda dapat memilih salah satu dari tiga paket resmi:
 1. **Microsoft Store (`Switchly` — Store ID `9PH5FF24TKZR`)** — bertanda tangan digital resmi Microsoft Store dan diperbarui otomatis.
-2. **Installer Pengguna (`Switchly-2.0.0-win-x64-setup.exe`)** — memasang Switchly di `%LOCALAPPDATA%\Programs\Switchly` tanpa memerlukan hak Administrator.
-3. **Portable ZIP (`Switchly-2.0.0-win-x64-portable.zip`)** — ekstrak ke folder yang dapat ditulis user (hindari `C:\Program Files`), lalu jalankan `Switchly.App.exe`.
+2. **Installer Pengguna (`Switchly-2.0.1-win-x64-setup.exe`)** — memasang Switchly di `%LOCALAPPDATA%\Programs\Switchly` tanpa memerlukan hak Administrator.
+3. **Portable ZIP (`Switchly-2.0.1-win-x64-portable.zip`)** — ekstrak ke folder yang dapat ditulis user (hindari `C:\Program Files`), lalu jalankan `Switchly.App.exe`.
 
 > **Catatan Windows SmartScreen (Installer Luar Store):** Jika memasang dari luar Microsoft Store dan muncul Windows SmartScreen, pastikan hash SHA-256 file cocok dengan `SHA256SUMS.txt` sebelum memilih *More info → Run anyway*.
 

@@ -1250,11 +1250,11 @@
                                                     <TextBlock Text="Status Paket" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                                     <Border Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
                                                             BorderThickness="1" CornerRadius="10" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
-                                                        <TextBlock x:Name="SettingsLicenseBadgeText" Text="Free Beta" FontSize="12" FontWeight="SemiBold"
+                                                        <TextBlock x:Name="SettingsLicenseBadgeText" Text="Free (Maks. 5 Profil)" FontSize="12" FontWeight="SemiBold"
                                                                    Foreground="{DynamicResource AccentBrush}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="Mode Free (maks. 5 profil) berjalan 100% lokal tanpa login. Masuk dengan email OTP untuk Trial Pro 7 hari gratis atau upgrade Pro (QRIS / Virtual Account)."
+                                                <TextBlock Text="Mode Free (maks. 5 profil aktif) berjalan 100% lokal tanpa login. Masuk dengan email OTP untuk mengaktifkan atau berlangganan Switchly Creator (Rp 35.000/bln atau Rp 350.000/thn via QRIS / Virtual Account / E-Wallet)."
                                                            FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </DockPanel>

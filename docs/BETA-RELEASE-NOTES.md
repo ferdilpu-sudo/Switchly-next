@@ -1,7 +1,7 @@
-# Catatan Rilis — Switchly 2.0.0
+# Catatan Rilis — Switchly 2.0.1
 
 **Tanggal:** 2026-12-01  
-**Kanal:** Rilis Publik v2.0.0 (Mode Gratis Penuh, 100% lokal tanpa registrasi)  
+**Kanal:** Rilis Publik v2.0.1 (Free hingga 5 profil lokal tanpa login + Switchly Creator via Midtrans)  
 **OS Resmi:** Windows 11 x64
 
 ## Fitur Utama

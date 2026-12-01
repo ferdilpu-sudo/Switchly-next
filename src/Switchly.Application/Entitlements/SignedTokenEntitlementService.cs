@@ -3,15 +3,16 @@ using Switchly.Domain.Entitlements;
 namespace Switchly.Application.Entitlements;
 
 /// <summary>
-/// Offline-first GA entitlement engine (D16, REQ-012, REQ-013):
-/// - Free tier (no account required): up to 5 active profiles, 0 network calls.
-/// - Trial Pro (7 days, account required) & Pro Hybrid (Subscription / Perpetual):
-///   verified locally via Ed25519 signed token cached with DPAPI + offline grace & clock-rollback guard.
+/// Offline-first entitlement engine integrated with live <c>Switchly.Licensing.Api</c> (D16, D19, REQ-012, REQ-013):
+/// - Free tier (no account required): up to 5 active profiles, multi-tab &amp; pop-out windows included, 0 mandatory network calls.
+/// - Switchly Creator (Rp 35.000/month or Rp 350.000/year via Midtrans Snap): unlimited profiles, up to 2 active PCs,
+///   verified locally via ECDSA P-256 SHA-256 signed token cached with DPAPI + clock-rollback guard.
 /// - Non-destructive graceful downgrade: profiles above the Free quota are never deleted.
 /// </summary>
 public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
 {
     public const int DefaultFreeMaxProfiles = 5;
+    private const long FutureClockSkewAllowanceSeconds = 300;
     private static readonly TimeSpan ClockRollbackTolerance = TimeSpan.FromMinutes(5);
 
     private readonly ILicenseStore _licenseStore;
@@ -42,6 +43,7 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
     public EntitlementSnapshot GetCurrentEntitlement()
     {
         var now = _timeProvider.GetUtcNow();
+        var nowUnix = now.ToUnixTimeSeconds();
         var stored = _licenseStore.Load();
         if (stored is null || string.IsNullOrWhiteSpace(stored.SignedToken))
         {
@@ -53,17 +55,22 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
             return CreateFreeSnapshot();
         }
 
-        var localDeviceHash = _deviceFingerprintProvider.GetDeviceHash();
-        if (!string.Equals(payload.DeviceHash, localDeviceHash, StringComparison.Ordinal))
+        var localInstallationHash = _deviceFingerprintProvider.GetDeviceHash();
+        if (!string.Equals(payload.InstallationHash, localInstallationHash, StringComparison.OrdinalIgnoreCase))
         {
             return CreateFreeSnapshot();
         }
 
-        // Guard against manual system clock rollback to extend Trial/Subscription offline (SEC-06).
-        if (now + ClockRollbackTolerance < stored.LastObservedUtc
-            || now + ClockRollbackTolerance < payload.IssuedAtUtc)
+        // Guard against future-issued tokens and manual system clock rollback to extend offline tokens (SEC-06).
+        if (payload.IssuedAt > nowUnix + FutureClockSkewAllowanceSeconds
+            || now + ClockRollbackTolerance < stored.LastObservedUtc)
         {
             return CreateFreeSnapshot();
+        }
+
+        if (payload.ExpiresAt <= nowUnix)
+        {
+            return CreateFreeSnapshot(needsOnlineRefresh: true);
         }
 
         // Ratchet LastObservedUtc forward periodically so offline clock rollbacks are detected.
@@ -78,65 +85,18 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
             }
         }
 
-        var needsRefresh = now >= payload.RefreshAfterUtc;
-        var tierKey = payload.Tier?.Trim().ToLowerInvariant();
+        var expiresAtUtc = DateTimeOffset.FromUnixTimeSeconds(payload.ExpiresAt);
+        var needsRefresh = expiresAtUtc - now <= TimeSpan.FromDays(2);
 
-        switch (tierKey)
-        {
-            case "pro_perpetual":
-                if (now <= payload.OfflineGraceUntilUtc)
-                {
-                    return new EntitlementSnapshot(
-                        ActiveTier: SubscriptionTier.ProPerpetual,
-                        RequiresAccount: true,
-                        MaxProfiles: payload.MaxProfiles,
-                        IsOfflineReady: true,
-                        DisplayBadge: "Pro (Perpetual)",
-                        ExpiresAtUtc: null,
-                        UpdatesUntilUtc: payload.UpdatesUntilUtc,
-                        NeedsOnlineRefresh: needsRefresh);
-                }
-
-                return CreateFreeSnapshot(needsOnlineRefresh: true);
-
-            case "pro_subscription":
-                if (payload.ExpiresAtUtc is not null
-                    && now <= payload.ExpiresAtUtc.Value
-                    && now <= payload.OfflineGraceUntilUtc)
-                {
-                    return new EntitlementSnapshot(
-                        ActiveTier: SubscriptionTier.ProSubscription,
-                        RequiresAccount: true,
-                        MaxProfiles: payload.MaxProfiles,
-                        IsOfflineReady: true,
-                        DisplayBadge: "Pro",
-                        ExpiresAtUtc: payload.ExpiresAtUtc,
-                        UpdatesUntilUtc: payload.UpdatesUntilUtc,
-                        NeedsOnlineRefresh: needsRefresh);
-                }
-
-                return CreateFreeSnapshot(needsOnlineRefresh: true);
-
-            case "trial_pro":
-                if (payload.ExpiresAtUtc is not null && now <= payload.ExpiresAtUtc.Value)
-                {
-                    var remainingDays = Math.Max(1, (int)Math.Ceiling((payload.ExpiresAtUtc.Value - now).TotalDays));
-                    return new EntitlementSnapshot(
-                        ActiveTier: SubscriptionTier.TrialPro,
-                        RequiresAccount: true,
-                        MaxProfiles: payload.MaxProfiles,
-                        IsOfflineReady: true,
-                        DisplayBadge: $"Trial Pro (Sisa {remainingDays} Hari)",
-                        ExpiresAtUtc: payload.ExpiresAtUtc,
-                        UpdatesUntilUtc: payload.UpdatesUntilUtc,
-                        NeedsOnlineRefresh: needsRefresh);
-                }
-
-                return CreateFreeSnapshot(needsOnlineRefresh: true);
-
-            default:
-                return CreateFreeSnapshot(needsOnlineRefresh: needsRefresh);
-        }
+        return new EntitlementSnapshot(
+            ActiveTier: SubscriptionTier.ProSubscription,
+            RequiresAccount: true,
+            MaxProfiles: null,
+            IsOfflineReady: true,
+            DisplayBadge: "Switchly Creator",
+            ExpiresAtUtc: expiresAtUtc,
+            UpdatesUntilUtc: expiresAtUtc,
+            NeedsOnlineRefresh: needsRefresh);
     }
 
     public FeatureEntitlementDecision Evaluate(FeatureGateKey feature)
@@ -187,7 +147,7 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
         return new FeatureEntitlementDecision(
             false,
             snapshot.ActiveTier,
-            $"Paket Free mendukung hingga {snapshot.MaxProfiles.Value} profil aktif tanpa login. Buat akun untuk Trial Pro 7 hari gratis atau upgrade ke Pro.");
+            $"Paket Free mendukung hingga {snapshot.MaxProfiles.Value} profil aktif tanpa login. Masuk akun atau upgrade ke Switchly Creator (Rp 35.000/bln atau Rp 350.000/thn) untuk profil tanpa batas.");
     }
 
     public FeatureEntitlementDecision CanOpenProfile(Guid profileId, IReadOnlyList<Guid> orderedActiveProfileIds)
@@ -219,7 +179,7 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
         return new FeatureEntitlementDecision(
             false,
             snapshot.ActiveTier,
-            $"Profil ini melebihi batas {maxAllowed} profil pada paket Free. Data profil tetap aman — upgrade ke Pro atau arsipkan profil lain untuk membukanya.");
+            $"Profil ini melebihi batas {maxAllowed} profil pada paket Free. Data profil tetap aman — masuk ke akun Switchly Creator atau arsipkan profil lain untuk membukanya.");
     }
 
     private EntitlementSnapshot CreateFreeSnapshot(bool needsOnlineRefresh = false) =>
