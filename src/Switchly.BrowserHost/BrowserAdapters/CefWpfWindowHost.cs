@@ -31,6 +31,10 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         _lifeSpanHandler = new ProfileLifeSpanHandler(url => NewTabRequested?.Invoke(url));
         _browser = new ChromiumWebBrowser(safeInitialUrl)
         {
+            BrowserSettings = new BrowserSettings
+            {
+                WindowlessFrameRate = 60,
+            },
             RequestContext = profileContext.RequestContext,
             LifeSpanHandler = _lifeSpanHandler,
             DownloadHandler = new ProfileDownloadHandler(profileContext.ProfileId, evt => DownloadUpdated?.Invoke(evt)),

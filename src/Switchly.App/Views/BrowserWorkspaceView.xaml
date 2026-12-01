@@ -231,10 +231,6 @@
             </DockPanel>
         </Border>
 
-        <!-- Subtle 2px Indeterminate Loading Bar -->
-        <ProgressBar x:Name="LoadingProgressBar" DockPanel.Dock="Top" Height="2"
-                     IsIndeterminate="True" Visibility="Collapsed"/>
-
         <!-- Inline Find-in-Page Bar (Ctrl+F) -->
         <Border x:Name="FindBar" DockPanel.Dock="Top"
                 Background="{DynamicResource BgSurfaceElevatedBrush}"
@@ -278,9 +274,15 @@
             </DockPanel>
         </Border>
 
-        <!-- Browser Surface + Non-Blocking Overlays (Initial Loading + Hover URL Bubble + Toast Pill) -->
+        <!-- Browser Surface + Non-Blocking Overlays (Top Loading Bar + Initial Loading + Hover URL Bubble + Toast Pill) -->
         <Grid>
             <ContentControl x:Name="BrowserContainer"/>
+
+            <!-- Subtle 2px Indeterminate Loading Bar Overlay (overlay prevents 2px vertical layout shift/viewport resize on SPA fetches) -->
+            <ProgressBar x:Name="LoadingProgressBar"
+                         VerticalAlignment="Top" Height="2"
+                         IsIndeterminate="True" IsHitTestVisible="False"
+                         Visibility="Collapsed"/>
 
             <!-- Non-Blocking Initial Page Loading Indicator (prevents blank white screen feel while heavy sites like SeaArt load) -->
             <Border x:Name="InitialLoadingOverlay"
