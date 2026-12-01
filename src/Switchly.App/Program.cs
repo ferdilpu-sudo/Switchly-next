@@ -1,14 +1,15 @@
+using System.Threading;
 using Switchly.BrowserHost.CefBootstrap;
 
 namespace Switchly.App;
 
 /// <summary>
-/// Custom STA entry point that intercepts CEF child subprocess launches (--type=...)
-/// before WPF initializes, enabling reliable self-contained .NET 10 MSIX and Setup builds.
+/// Custom entry point that intercepts CEF child subprocess launches (<c>--type=...</c>) on a clean MTA thread
+/// (matching native CefSharp.BrowserSubprocess.exe without pre-initializing COM STA / Win32k OLE windows),
+/// and starts the WPF UI on a dedicated STA thread for normal application launches.
 /// </summary>
 public static class Program
 {
-    [STAThread]
     public static int Main(string[] args)
     {
         if (CefBrowserRuntime.TryRunBrowserSubprocess(args, out var exitCode))
@@ -16,8 +17,32 @@ public static class Program
             return exitCode;
         }
 
-        var app = new App();
-        app.InitializeComponent();
-        return app.Run();
+        var appExitCode = 0;
+        Exception? startupException = null;
+
+        var uiThread = new Thread(() =>
+        {
+            try
+            {
+                var app = new App();
+                app.InitializeComponent();
+                appExitCode = app.Run();
+            }
+            catch (Exception ex)
+            {
+                startupException = ex;
+            }
+        });
+
+        uiThread.SetApartmentState(ApartmentState.STA);
+        uiThread.Start();
+        uiThread.Join();
+
+        if (startupException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(startupException).Throw();
+        }
+
+        return appExitCode;
     }
 }

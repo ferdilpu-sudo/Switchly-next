@@ -195,6 +195,16 @@ public partial class BrowserWorkspaceView : UserControl
             }
 
             tab.IsLoading = isLoading;
+            if (isLoading && tab.HasCrashed)
+            {
+                tab.HasCrashed = false;
+                tab.CrashReason = null;
+                if (_activeTab == tab)
+                {
+                    SyncCrashBanner();
+                }
+            }
+
             if (_activeTab == tab)
             {
                 UpdateNavigationButtons();
@@ -215,10 +225,11 @@ public partial class BrowserWorkspaceView : UserControl
                 return;
             }
 
+            tab.HasCrashed = true;
+            tab.CrashReason = reason;
             if (_activeTab == tab)
             {
-                CrashRecoveryMessageText.Text = $"{reason} Profil lain tetap aman. Klik Muat Ulang Tab untuk memulihkan.";
-                CrashRecoveryBanner.Visibility = Visibility.Visible;
+                SyncCrashBanner();
             }
         });
         host.ShortcutPressed += cmd => Dispatcher.BeginInvoke(async () =>
@@ -351,9 +362,51 @@ public partial class BrowserWorkspaceView : UserControl
         HoverStatusBubble.Visibility = Visibility.Collapsed;
         DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
         AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
-        CrashRecoveryBanner.Visibility = Visibility.Collapsed;
+        SyncCrashBanner();
         ActiveTitleChanged?.Invoke($"{selected.Title} — {_profile.Name} | Switchly");
         UpdateNavigationButtons();
+    }
+
+    private void SyncCrashBanner()
+    {
+        if (_activeTab is { HasCrashed: true } crashed)
+        {
+            var reason = string.IsNullOrWhiteSpace(crashed.CrashReason)
+                ? "Proses renderer berhenti merespons."
+                : crashed.CrashReason;
+            CrashRecoveryMessageText.Text = $"{reason} Profil lain tetap aman. Klik Muat Ulang Tab untuk memulihkan.";
+            CrashRecoveryBanner.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CrashRecoveryBanner.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RecoverOrReloadTab(BrowserTabItemViewModel? tab)
+    {
+        if (tab is null)
+        {
+            return;
+        }
+
+        tab.HasCrashed = false;
+        tab.CrashReason = null;
+        if (_activeTab == tab)
+        {
+            SyncCrashBanner();
+        }
+
+        if (string.IsNullOrWhiteSpace(tab.Host.Address) &&
+            !string.IsNullOrWhiteSpace(tab.Address) &&
+            !string.Equals(tab.Address, "about:blank", StringComparison.OrdinalIgnoreCase))
+        {
+            tab.Host.Navigate(tab.Address);
+        }
+        else
+        {
+            tab.Host.Reload();
+        }
     }
 
     private void OnTabAddressChanged(BrowserTabItemViewModel tab, string address)
@@ -582,7 +635,6 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnReloadClick(object sender, RoutedEventArgs e)
     {
-        CrashRecoveryBanner.Visibility = Visibility.Collapsed;
         if (_activeTab is null)
         {
             return;
@@ -594,7 +646,7 @@ public partial class BrowserWorkspaceView : UserControl
         }
         else
         {
-            _activeTab.Host.Reload();
+            RecoverOrReloadTab(_activeTab);
         }
     }
 
@@ -1054,10 +1106,7 @@ public partial class BrowserWorkspaceView : UserControl
     }
 
     private void OnRecoverCrashedTabClick(object sender, RoutedEventArgs e)
-    {
-        CrashRecoveryBanner.Visibility = Visibility.Collapsed;
-        _activeTab?.Host.Reload();
-    }
+        => RecoverOrReloadTab(_activeTab);
 
     private async Task ExecuteShortcutAsync(BrowserShortcutCommand command)
     {
@@ -1077,8 +1126,7 @@ public partial class BrowserWorkspaceView : UserControl
                 AddressBox.SelectAll();
                 break;
             case BrowserShortcutCommand.Reload:
-                CrashRecoveryBanner.Visibility = Visibility.Collapsed;
-                _activeTab?.Host.Reload();
+                RecoverOrReloadTab(_activeTab);
                 break;
             case BrowserShortcutCommand.NextTab when _tabs.Count > 1 && _activeTab is not null:
                 var next = (_tabs.IndexOf(_activeTab) + 1) % _tabs.Count;

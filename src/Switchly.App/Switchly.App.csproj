@@ -20,6 +20,10 @@
     <ApplicationIcon>Assets\switchly.ico</ApplicationIcon>
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
     <StartupObject>Switchly.App.Program</StartupObject>
+    <!-- CRITICAL: Disable .NET 9/10 default Intel/AMD CET Shadow Stack (IMAGE_DLLCHARACTERISTICS_EX_CET_COMPAT).
+         Chromium/CEF V8 JIT inside SelfHost renderer subprocesses crashes with 0xc0000409 (shadow stack fault)
+         on CET-capable Windows 11 CPUs when CetCompat is enabled on the host executable. -->
+    <CetCompat>false</CetCompat>
   </PropertyGroup>
 
   <ItemGroup>

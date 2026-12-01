@@ -10,6 +10,8 @@ public sealed class BrowserTabItemViewModel : ViewModelBase
     private string _title = "Tab Baru";
     private string _address;
     private bool _isLoading;
+    private bool _hasCrashed;
+    private string? _crashReason;
 
     public BrowserTabItemViewModel(IWpfBrowserWindowHost host, string initialUrl)
     {
@@ -40,5 +42,17 @@ public sealed class BrowserTabItemViewModel : ViewModelBase
     {
         get => _isLoading;
         set => SetProperty(ref _isLoading, value);
+    }
+
+    public bool HasCrashed
+    {
+        get => _hasCrashed;
+        set => SetProperty(ref _hasCrashed, value);
+    }
+
+    public string? CrashReason
+    {
+        get => _crashReason;
+        set => SetProperty(ref _crashReason, value);
     }
 }

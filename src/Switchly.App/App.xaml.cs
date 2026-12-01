@@ -110,7 +110,12 @@ public partial class App : System.Windows.Application
         var services = new ServiceCollection();
         services.AddLogging(builder =>
         {
+            builder.SetMinimumLevel(LogLevel.Information);
+            // Suppress per-query EF Core SQL command logging so navigation/history updates do not spam disk I/O.
+            builder.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+#if DEBUG
             builder.AddConsole();
+#endif
             builder.AddSwitchlyFile(logDirectory);
         });
         services.AddDbContextFactory<SwitchlyDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));

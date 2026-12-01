@@ -112,6 +112,13 @@ else {
     Write-Warning "ISCC.exe (Inno Setup 6) tidak ditemukan di mesin ini. Portable ZIP sudah dibuat; pasang Inno Setup 6 lalu jalankan ulang skrip ini untuk membangun Setup EXE."
 }
 
+$allReleasePackages = Get-ChildItem -Path $releaseDir -File |
+    Where-Object { $_.Name -match '\.(msixbundle|msix|exe|zip)$' } |
+    Sort-Object Name
+$checksumLines = foreach ($pkg in $allReleasePackages) {
+    $pkgHash = (Get-FileHash -Path $pkg.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$pkgHash  $($pkg.Name)"
+}
 $checksumPath = Join-Path $releaseDir "SHA256SUMS.txt"
 [System.IO.File]::WriteAllLines($checksumPath, $checksumLines, [System.Text.UTF8Encoding]::new($false))
 Write-Host "==> Checksum ditulis (UTF-8 tanpa BOM) ke: $checksumPath" -ForegroundColor Green
