@@ -49,7 +49,7 @@ public partial class LicenseAccountDialog : Window
         else if (!_accountService.IsBackendConfigured)
         {
             InfoBanner.Visibility = Visibility.Visible;
-            InfoBannerText.Text = "Mode Beta Gratis aktif (tanpa batas profil dan tanpa perlu akun). Setelah masa Beta selesai, paket Free mendukung 5 profil tanpa login + Trial Pro 7 hari gratis.";
+            InfoBannerText.Text = "Mode Gratis Penuh aktif (tanpa batas profil dan tanpa perlu akun). Seluruh fitur berjalan 100% lokal di perangkat Anda; dukungan akun & paket Pro akan hadir pada pembaruan berikutnya.";
         }
         else
         {
@@ -86,7 +86,7 @@ public partial class LicenseAccountDialog : Window
         else
         {
             AccountSubtitleText.Text = snapshot.ActiveTier == SubscriptionTier.FreeBeta
-                ? "Anda sedang menggunakan Switchly Beta Gratis tanpa perlu akun."
+                ? "Anda sedang menggunakan Switchly Mode Gratis Penuh tanpa perlu akun."
                 : "Mode Free (maks. 5 profil) berjalan 100% lokal tanpa login.";
         }
     }
