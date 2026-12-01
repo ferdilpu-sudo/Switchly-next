@@ -12,6 +12,18 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
     private string? _rootCachePath;
     private bool _initialized;
 
+    /// <summary>
+    /// Runs CefSharp's built-in self-hosted BrowserSubprocess when the host exe is spawned with CEF child arguments
+    /// (<c>--type=gpu-process</c>, <c>--type=renderer</c>, <c>--type=utility</c>). Required for self-contained .NET
+    /// deployments (MSIX and self-contained Setup/Portable) where CefSharp.BrowserSubprocess.exe conflicts with the
+    /// local self-contained hostfxr.dll.
+    /// </summary>
+    public static bool TryRunBrowserSubprocess(string[] args, out int exitCode)
+    {
+        exitCode = CefSharp.BrowserSubprocess.SelfHost.Main(args);
+        return exitCode >= 0;
+    }
+
     public bool Initialize(string rootCachePath, string? logDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(rootCachePath))
@@ -26,12 +38,17 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         Directory.CreateDirectory(resolvedLogDir);
 
         var baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var processPath = Environment.ProcessPath;
+        var subprocessPath = !string.IsNullOrWhiteSpace(processPath) && File.Exists(processPath)
+            ? processPath
+            : Path.Combine(baseDir, "Switchly.App.exe");
+
         var settings = new CefSettings
         {
             RootCachePath = fullRoot,
             LogFile = Path.Combine(resolvedLogDir, "cef-runtime.log"),
             LogSeverity = LogSeverity.Error,
-            BrowserSubprocessPath = Path.Combine(baseDir, "CefSharp.BrowserSubprocess.exe"),
+            BrowserSubprocessPath = subprocessPath,
             LocalesDirPath = Path.Combine(baseDir, "locales"),
             ResourcesDirPath = baseDir,
         };

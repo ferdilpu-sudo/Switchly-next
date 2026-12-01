@@ -18,6 +18,8 @@
     <Description>Switchly — Multi-account Windows desktop browser workspace</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\switchly.ico</ApplicationIcon>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <StartupObject>Switchly.App.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>
