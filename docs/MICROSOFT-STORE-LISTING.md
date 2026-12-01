@@ -1,7 +1,7 @@
 # Microsoft Store Listing & Submission Guide — Switchly (`9PH5FF24TKZR`)
 
 **Website:** https://www.switchly.site/  
-**Format Paket:** MSIX (`win-x64`, self-contained .NET 10 + Chromium/CEF, `runFullTrust`)  
+**Format Paket:** `.msixbundle` (`Switchly-2.0.0.0-win-x64.msixbundle` membungkus `win-x64` self-contained .NET 10 + Chromium/CEF `156.0.30` proprietary codecs, `CefSharp.BrowserSubprocess.SelfHost`, `<CetCompat>false</CetCompat>`, `runFullTrust`)  
 **Code-Signing:** Otomatis & **Gratis** ditandatangani oleh Microsoft Store saat upload di Partner Center.
 
 ---

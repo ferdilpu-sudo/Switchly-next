@@ -1,18 +1,19 @@
 # Panduan Pengguna & Dukungan — Switchly
 
-**Versi:** `0.9.0-beta.1`  
+**Versi:** `2.0.0`  
 **OS Resmi:** Windows 11 x64 *(Windows 10 tidak didukung secara resmi)*  
-**Prasyarat:** [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) *(tidak diperlukan jika menggunakan paket self-contained)*
+**Prasyarat:** Tidak diperlukan instalasi runtime terpisah untuk paket resmi Microsoft Store, Setup EXE, maupun Portable ZIP self-contained.
 
 ---
 
 ## 1. Instalasi & Menjalankan Pertama Kali
 
-Anda dapat memilih salah satu dari dua paket instalasi:
-1. **Installer Pengguna (`Switchly-0.9.0-beta.1-win-x64-setup.exe`)** — memasang Switchly di `%LOCALAPPDATA%\Programs\Switchly` tanpa memerlukan hak Administrator.
-2. **Portable ZIP (`Switchly-0.9.0-beta.1-win-x64-portable.zip`)** — ekstrak ke folder yang dapat ditulis user (hindari `C:\Program Files`), lalu jalankan `Switchly.App.exe`.
+Anda dapat memilih salah satu dari tiga paket resmi:
+1. **Microsoft Store (`Switchly` — Store ID `9PH5FF24TKZR`)** — bertanda tangan digital resmi Microsoft Store dan diperbarui otomatis.
+2. **Installer Pengguna (`Switchly-2.0.0-win-x64-setup.exe`)** — memasang Switchly di `%LOCALAPPDATA%\Programs\Switchly` tanpa memerlukan hak Administrator.
+3. **Portable ZIP (`Switchly-2.0.0-win-x64-portable.zip`)** — ekstrak ke folder yang dapat ditulis user (hindari `C:\Program Files`), lalu jalankan `Switchly.App.exe`.
 
-> **Catatan Windows SmartScreen (Beta):** Paket Beta belum menggunakan sertifikat tanda tangan digital (*code-signing*). Jika Windows SmartScreen muncul, pastikan hash SHA-256 file cocok dengan `SHA256SUMS.txt` sebelum memilih *More info → Run anyway*.
+> **Catatan Windows SmartScreen (Installer Luar Store):** Jika memasang dari luar Microsoft Store dan muncul Windows SmartScreen, pastikan hash SHA-256 file cocok dengan `SHA256SUMS.txt` sebelum memilih *More info → Run anyway*.
 
 > **Penting:** Jalankan Switchly secara normal sebagai pengguna Windows standar (**jangan** klik kanan *Run as Administrator*). Mode Administrator diblokir demi keamanan sandbox browser.
 

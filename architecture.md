@@ -1,7 +1,7 @@
 # Software Architecture — Switchly Next
 
-**Status:** ACTIVE — M-001..M-004, M-006..M-008, D6, and D7 verified on Windows 11; refined per PO decisions D1–D7 (2026-11-25)  
-**Platform:** Windows desktop x64; Windows 11 primary, Windows 10 compatibility goal  
+**Status:** ACTIVE — M-001..M-009 and D1–D18 verified on Windows 11 x64 (Switchly v2.0.0 Released 2026-12-01)  
+**Platform:** Windows desktop x64; Windows 11 primary (`D8` / `OPEN-002`)  
 **Architecture style:** modular monolith desktop application + embedded browser runtime
 
 ## 1. Architectural drivers
@@ -215,32 +215,25 @@ Controls:
 
 ## 10. Installer, update, and release
 
-- Initial deployment: signed x64 Windows installer, exact format selected in ADR-008 after PoC.
-- Bundle the required CEF/VC++ runtime redistributables per license and publisher instructions.
-- Keep CEF security updates on a recurring schedule and document the Chromium version bundled in each release.
-- Update mechanism must verify signatures and reject downgrade/tampered packages.
+- Official Windows 11 x64 release channels (`ADR-008`, `D17`, `D18`):
+  1. **Microsoft Store `.msixbundle` (`Switchly.Switchly`, Store ID `9PH5FF24TKZR`)** built via `packaging/package-msix.ps1` (`makeappx pack` + `makeappx bundle`), automatically code-signed by Microsoft Partner Center.
+  2. **Per-user self-contained Inno Setup EXE (`Switchly-2.0.0-win-x64-setup.exe`)** and **Portable ZIP (`Switchly-2.0.0-win-x64-portable.zip`)** built via `packaging/package-beta.ps1 -SelfContained`.
+- **Self-contained CEF subprocess hosting (`D18`):** `Switchly.App` uses a custom MTA `Program.Main` entry point that delegates `--type=...` child processes to `CefBrowserRuntime.TryRunBrowserSubprocess` (`CefSharp.BrowserSubprocess.SelfHost.Main`) before launching WPF on a dedicated STA thread, with `<CetCompat>false</CetCompat>` on `Switchly.App.csproj` so V8 JIT renderer subprocesses run cleanly on Windows 11 CET-enabled CPUs without `hostfxr.dll` or `0xc0000409` shadow-stack faults.
+- Keep CEF security updates on a recurring schedule and document the Chromium version bundled in each release (`156.0.30+g6028375+chromium-156.0.8078.96` with optional reproducible proprietary-codec overlay per `D13`).
 - Do not auto-update the browser runtime independently of the app's tested compatibility set.
-- Windows 10 Home/Pro compatibility is a release-policy decision, not inferred from successful local compilation.
+- Windows 11 x64 (`10.0.22000.0+`) is the officially supported OS (`D8` / `OPEN-002`); Windows 10 is best-effort/unsupported.
 
 ## 11. Known risks and evolution triggers
 
 | Risk | Consequence | Mitigation / trigger |
 |---|---|---|
 | Embedded browser may be rejected by individual websites | Provider policies can restrict embedded user agents or sign-in flows | Validate the four priority websites; do not bypass provider policy; document unsupported flows. |
-| Renderer RAM scales with active sites | Heavy use can exhaust memory | Lazy profiles, profiling, measured resource warning, no universal RAM claim. |
-| CEF build/runtime updates | Security and compatibility maintenance | Pin CEF/CefSharp versions and test before updating. |
-| Win10 Home/Pro is out of support | Security/support promise mismatch | Define best-effort policy or raise minimum OS before public release. |
-| Password CSV is plaintext | User credential exposure | Explicit warning, memory-first parse, encrypted vault, no logs. |
+| Renderer RAM scales with active sites | Heavy use can exhaust memory | Lazy profiles, 30m Auto-Sleep, ≥80% RAM advisory strip, Activity monitor. |
+| CEF build/runtime updates | Security and compatibility maintenance | Pin CEF/CefSharp versions and re-run multi-hop proprietary overlay workflow before updating. |
+| Win10 Home/Pro is out of support | Security/support promise mismatch | Official support scoped to Windows 11 x64 (`D8`). |
+| Password CSV is plaintext | User credential exposure | Explicit warning, memory-first parse, DPAPI + AES-256-GCM encrypted `VaultCredential` (`D6`), no logs. |
 | Chrome/Edge source schema changes | Import can break | Version-aware adapters + fixtures + partial failure report. |
 
-## 12. Current implementation gate (M-001 complete on Win11 → M-002 cleanup)
+## 12. Current release state (v2.0.0 — 2026-12-01)
 
-`M-001` (`artifacts/engine-spike/`) and the M-002 manual sign-in gate validated on Windows 11:
-- Per-profile isolated `CefRequestContext` direct-child directories (`ADR-011`, `TEST-003`/`004`/`017`).
-- Priority provider public pages and manual sign-in for Google Flow, ChatGPT, Dola, and SeaArt (`task-003-results.md`).
-- Downloads, popups/new windows, renderer crash recovery (`TEST-021`, `task-004-results.md`), and low-RAM resource baseline (`TEST-016`, `task-005-results.md`).
-
-Remaining gates before starting `M-003`:
-- Enforce strict `Switchly.BrowserHost` isolation (move `CefSharp.Wpf.NETCore` out of `Switchly.App` behind `IBrowser*` ports) and align NuGet `10.x` LTS packages via `Directory.Packages.props` (D5).
-- Verify non-elevated (`asInvoker`) WPF hosting stability and complete `M-002` `TASK-010` (CI + build/test verification).
-- Keep Windows 10 compatibility checks (`REQ-014`) and installer PoC (`ADR-008`) tracked as explicit release gates.
+`M-001` through `M-009` and `D1`–`D18` are complete and verified on Windows 11 x64 (`148/148` desktop tests + `5/5` server tests PASS). Next planned iteration (`v2.0.1` per `D18`): deploy `server/Switchly.LicenseApi` v2 to production and enable `EmbeddedPublicKeyBase64` + `EmbeddedEnforceCommercialLimits = true` for optional OTP accounts, 7-day Pro Trial, and Midtrans Snap billing.

@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** M-009 Release Readiness (`TASK-039`..`042` + Browser-First UI D14/D15, OCI/Midtrans Hybrid Billing D16, Microsoft Store MSIX packaging, & Full Security/Engine Audit complete; **145 desktop + 4 server tests PASS**) — awaiting CEF proprietary-codec artifact (`D13`) & final `TASK-043` release sign-off.  
+> **Project phase:** **M-009 Complete — Switchly v2.0.0 Released** (`TASK-001`..`043` + `D1`..`D18` complete; **148/148 desktop + 5/5 server tests PASS**; CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -124,4 +124,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-Verify proprietary-codec CEF build (`D13`), then build the Microsoft Store MSIX update (`.\packaging\package-msix.ps1`) for Store ID `9PH5FF24TKZR` and/or Portable ZIP & Inno Setup EXE (`.\packaging\package-beta.ps1`) upon Product Owner release sign-off (`M-009` `TASK-043`).
+**v2.0.0 (`2.0.0.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution.** Next planned post-v2.0.0 iteration (`v2.0.1`, per `D18`): deploy `server/Switchly.LicenseApi` v2 (e.g., `https://api-v2.switchly.site`), embed `SWITCHLY_ED25519_PUBLIC_KEY` and set `EmbeddedEnforceCommercialLimits = true` in `HttpLicenseApiClient.cs` to activate optional OTP login, 7-day Pro Trial, and Midtrans Snap billing.
