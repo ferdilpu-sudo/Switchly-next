@@ -41,6 +41,8 @@
 
     <SolidColorBrush x:Key="SuccessBrush" Color="#22C55E"/>
     <SolidColorBrush x:Key="SuccessTextBrush" Color="#4ADE80"/>
+    <SolidColorBrush x:Key="SuccessSoftBgBrush" Color="#0F291A"/>
+    <SolidColorBrush x:Key="SuccessSoftBorderBrush" Color="#166534"/>
     <SolidColorBrush x:Key="FavoriteBrush" Color="#F59E0B"/>
     <SolidColorBrush x:Key="ScrollThumbBrush" Color="#2C3649"/>
     <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#43526D"/>

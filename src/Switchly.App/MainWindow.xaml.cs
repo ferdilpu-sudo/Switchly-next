@@ -124,8 +124,54 @@ public partial class MainWindow : Window
             return;
         }
 
-        var entitlement = App.Services.GetRequiredService<Switchly.Application.Entitlements.IFeatureEntitlementService>();
-        SettingsLicenseBadgeText.Text = entitlement.GetCurrentEntitlement().DisplayBadge;
+        var accountService = App.Services.GetRequiredService<Switchly.Application.Entitlements.LicenseAccountService>();
+        var snapshot = accountService.GetSnapshot();
+        var stored = accountService.GetStoredState();
+        var isSignedIn = stored is not null && !string.IsNullOrWhiteSpace(stored.SessionToken);
+        var email = !string.IsNullOrWhiteSpace(stored?.AccountEmail) ? stored!.AccountEmail!.Trim() : null;
+
+        SettingsLicenseBadgeText.Text = snapshot.DisplayBadge;
+
+        System.Windows.Media.Brush BrushOf(string key) => (System.Windows.Media.Brush)FindResource(key);
+
+        switch (snapshot.ActiveTier)
+        {
+            case Switchly.Domain.Entitlements.SubscriptionTier.Pro:
+            case Switchly.Domain.Entitlements.SubscriptionTier.ProSubscription:
+                SettingsLicenseBadgeBorder.Background = BrushOf("SuccessSoftBgBrush");
+                SettingsLicenseBadgeBorder.BorderBrush = BrushOf("SuccessSoftBorderBrush");
+                SettingsLicenseBadgeText.Foreground = BrushOf("SuccessTextBrush");
+                SettingsLicenseDescriptionText.Text = snapshot.ExpiresAtUtc is { } exp
+                    ? $"{(email is not null ? $"Terhubung sebagai {email} • " : string.Empty)}Profil tanpa batas aktif hingga {exp.ToLocalTime():dd MMM yyyy HH:mm}. Klik tombol di samping untuk mengatur perangkat terhubung atau perpanjangan."
+                    : $"{(email is not null ? $"Terhubung sebagai {email} • " : string.Empty)}Langganan Switchly Creator aktif (profil tanpa batas).";
+                break;
+
+            case Switchly.Domain.Entitlements.SubscriptionTier.ProPerpetual:
+                SettingsLicenseBadgeBorder.Background = BrushOf("SuccessSoftBgBrush");
+                SettingsLicenseBadgeBorder.BorderBrush = BrushOf("SuccessSoftBorderBrush");
+                SettingsLicenseBadgeText.Foreground = BrushOf("SuccessTextBrush");
+                SettingsLicenseDescriptionText.Text =
+                    $"{(email is not null ? $"Terhubung sebagai {email} • " : string.Empty)}Lisensi Creator Permanen aktif selamanya khusus pada instalasi Windows di PC ini (profil tanpa batas).";
+                break;
+
+            case Switchly.Domain.Entitlements.SubscriptionTier.TrialPro:
+                SettingsLicenseBadgeBorder.Background = BrushOf("AccentSoftBrush");
+                SettingsLicenseBadgeBorder.BorderBrush = BrushOf("InfoSoftBorderBrush");
+                SettingsLicenseBadgeText.Foreground = BrushOf("AccentBrush");
+                SettingsLicenseDescriptionText.Text = snapshot.ExpiresAtUtc is { } trialExp
+                    ? $"{(email is not null ? $"Terhubung sebagai {email} • " : string.Empty)}Trial Creator 7 Hari aktif hingga {trialExp.ToLocalTime():dd MMM yyyy HH:mm}. Pilih paket Creator kapan saja agar tetap tanpa batas."
+                    : "Trial Creator 7 Hari sedang berjalan (profil tanpa batas).";
+                break;
+
+            default:
+                SettingsLicenseBadgeBorder.Background = BrushOf("BgAppBrush");
+                SettingsLicenseBadgeBorder.BorderBrush = BrushOf("BorderStrongBrush");
+                SettingsLicenseBadgeText.Foreground = BrushOf("TextSecondaryBrush");
+                SettingsLicenseDescriptionText.Text = isSignedIn && email is not null
+                    ? $"Terhubung sebagai {email} (belum ada lisensi Creator aktif di PC ini). Klik tombol di samping untuk klaim Trial 7 Hari Gratis atau memilih paket Creator."
+                    : "Mode Free (maks. 5 profil aktif) berjalan 100% lokal tanpa login. Masuk dengan email OTP untuk klaim Trial Creator 7 Hari Gratis atau pilih paket Switchly Creator mulai Rp 20.000/bln.";
+                break;
+        }
     }
 
     private void OnManageLicenseClick(object sender, RoutedEventArgs e)
@@ -160,12 +206,14 @@ public partial class MainWindow : Window
     {
         ThemeManager.ApplyTheme(AppTheme.Light, persist: true);
         UpdateThemeToggleIcon();
+        RefreshSettingsLicenseBadge();
     }
 
     private void OnSelectDarkThemeClick(object sender, RoutedEventArgs e)
     {
         ThemeManager.ApplyTheme(AppTheme.Dark, persist: true);
         UpdateThemeToggleIcon();
+        RefreshSettingsLicenseBadge();
     }
 
     private void UpdateActiveNav(WorkspaceSection section)
