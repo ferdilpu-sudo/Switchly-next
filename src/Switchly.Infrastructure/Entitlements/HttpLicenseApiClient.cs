@@ -130,6 +130,81 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
         }
     }
 
+    public async Task<bool> GetTrialEligibilityAsync(
+        string sessionToken,
+        Guid installationId,
+        string hardwareHash,
+        CancellationToken ct = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(sessionToken))
+        {
+            return false;
+        }
+
+        try
+        {
+            var path = $"/v1/licensing/trial/eligibility?installationId={installationId:D}&hardwareHash={Uri.EscapeDataString(hardwareHash ?? string.Empty)}";
+            using var resp = await SendJsonAsync(HttpMethod.Get, path, null, sessionToken, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return false;
+            }
+
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("eligible", out var prop) && prop.ValueKind == JsonValueKind.True;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public async Task<RefreshApiResult> StartTrialAsync(
+        string sessionToken,
+        Guid installationId,
+        string hardwareHash,
+        string deviceLabel,
+        CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            return new RefreshApiResult(false, ErrorMessage: "Server lisensi belum dikonfigurasi.");
+        }
+
+        try
+        {
+            using var resp = await SendJsonAsync(
+                HttpMethod.Post,
+                "/v1/licensing/trial/start",
+                new { installationId, hardwareHash, deviceName = deviceLabel },
+                sessionToken,
+                ct);
+            var body = await resp.Content.ReadAsStringAsync(ct);
+
+            if (resp.IsSuccessStatusCode)
+            {
+                using var doc = JsonDocument.Parse(body);
+                return new RefreshApiResult(
+                    Succeeded: true,
+                    EntitlementToken: TryGetString(doc.RootElement, "entitlement_token"));
+            }
+
+            if (resp.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                return new RefreshApiResult(false, ErrorMessage: "Sesi akun telah berakhir. Silakan minta kode OTP baru.", IsUnauthorized: true);
+            }
+
+            return new RefreshApiResult(
+                false,
+                ErrorMessage: MapApiError(resp.StatusCode, body, "Gagal mengaktifkan Trial Creator 7 Hari."));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return new RefreshApiResult(false, ErrorMessage: "Tidak dapat terhubung ke server lisensi.");
+        }
+    }
+
     public async Task<DeviceActivationApiResult> ActivateDeviceAsync(
         string sessionToken,
         Guid installationId,
@@ -164,10 +239,17 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
                     ExpiresAtUtc: expires);
             }
 
+            if (resp.StatusCode == HttpStatusCode.Conflict)
+            {
+                var errCode = ExtractString(body, "error");
+                return string.Equals(errCode, "permanent_bound_to_other_windows", StringComparison.OrdinalIgnoreCase)
+                    ? new DeviceActivationApiResult(DeviceActivationStatus.PermanentBoundToOtherWindows)
+                    : new DeviceActivationApiResult(DeviceActivationStatus.DeviceLimitReached);
+            }
+
             return resp.StatusCode switch
             {
                 HttpStatusCode.Forbidden => new DeviceActivationApiResult(DeviceActivationStatus.SubscriptionRequired),
-                HttpStatusCode.Conflict => new DeviceActivationApiResult(DeviceActivationStatus.DeviceLimitReached),
                 HttpStatusCode.Unauthorized => new DeviceActivationApiResult(DeviceActivationStatus.Unauthorized),
                 _ => new DeviceActivationApiResult(
                     DeviceActivationStatus.Unavailable,
@@ -306,7 +388,8 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
                             Id: id,
                             DeviceLabel: TryGetString(item, "device_name") ?? "Windows PC",
                             LastSeenUtc: seen,
-                            IsCurrentSession: item.TryGetProperty("is_current", out var cur) && cur.ValueKind == JsonValueKind.True));
+                            IsCurrentSession: item.TryGetProperty("is_current", out var cur) && cur.ValueKind == JsonValueKind.True,
+                            IsLockedPermanent: item.TryGetProperty("is_locked_permanent", out var perm) && perm.ValueKind == JsonValueKind.True));
                     }
                 }
             }
@@ -440,6 +523,9 @@ public sealed class HttpLicenseApiClient : ILicenseApiClient, IDisposable
             "too_many_requests" => "Terlalu banyak permintaan kode OTP. Silakan tunggu beberapa menit lalu coba lagi.",
             "device_limit_reached" => "Batas maksimal 2 perangkat aktif tercapai.",
             "creator_subscription_required" => "Akun ini belum memiliki langganan Switchly Creator yang aktif.",
+            "trial_already_used" => "Trial Creator 7 Hari Gratis sudah pernah digunakan pada email atau perangkat Windows ini.",
+            "permanent_bound_to_other_windows" => "Lisensi Creator Permanen terikat pada instalasi Windows sebelumnya (hangus jika Windows rusak / di-install ulang).",
+            "permanent_device_locked" => "Perangkat pada paket Creator Permanen terkunci pada 1 instalasi Windows dan tidak dapat dinonaktifkan.",
             _ when statusCode == HttpStatusCode.TooManyRequests => "Terlalu banyak percobaan. Silakan tunggu beberapa menit.",
             _ when statusCode == HttpStatusCode.ServiceUnavailable => "Layanan pengiriman email OTP sedang sibuk. Coba sesaat lagi.",
             _ => ExtractString(body, "detail") ?? fallback,

@@ -33,6 +33,7 @@ public enum DeviceActivationStatus
     DeviceLimitReached = 2,
     Unauthorized = 3,
     Unavailable = 4,
+    PermanentBoundToOtherWindows = 5,
 }
 
 public sealed record DeviceActivationApiResult(
@@ -59,7 +60,8 @@ public sealed record ActiveDeviceDto(
     Guid Id,
     string DeviceLabel,
     DateTimeOffset LastSeenUtc,
-    bool IsCurrentSession);
+    bool IsCurrentSession,
+    bool IsLockedPermanent = false);
 
 public interface ILicenseApiClient
 {
@@ -70,6 +72,10 @@ public interface ILicenseApiClient
     Task<OtpVerifyApiResult> VerifyOtpAsync(Guid challengeId, string code, CancellationToken ct = default);
 
     Task<string?> GetCurrentAccountEmailAsync(string sessionToken, CancellationToken ct = default);
+
+    Task<bool> GetTrialEligibilityAsync(string sessionToken, Guid installationId, string hardwareHash, CancellationToken ct = default);
+
+    Task<RefreshApiResult> StartTrialAsync(string sessionToken, Guid installationId, string hardwareHash, string deviceLabel, CancellationToken ct = default);
 
     Task<DeviceActivationApiResult> ActivateDeviceAsync(string sessionToken, Guid installationId, string deviceLabel, CancellationToken ct = default);
 
@@ -206,6 +212,70 @@ public sealed class LicenseAccountService
         {
             // Keep offline token valid when network is unavailable.
         }
+    }
+
+    public async Task<bool> GetTrialEligibilityAsync(CancellationToken ct = default)
+    {
+        var stored = _licenseStore.Load();
+        if (stored is null || string.IsNullOrWhiteSpace(stored.SessionToken) || !IsBackendConfigured)
+        {
+            return false;
+        }
+
+        if (_entitlementService.GetCurrentEntitlement().ActiveTier != SubscriptionTier.Free)
+        {
+            return false;
+        }
+
+        return await _apiClient.GetTrialEligibilityAsync(
+            stored.SessionToken,
+            _fingerprintProvider.GetInstallationId(),
+            _fingerprintProvider.GetHardwareHash(),
+            ct);
+    }
+
+    public async Task<RefreshApiResult> StartTrialAsync(CancellationToken ct = default)
+    {
+        var stored = _licenseStore.Load();
+        if (stored is null || string.IsNullOrWhiteSpace(stored.SessionToken))
+        {
+            return new RefreshApiResult(false, ErrorMessage: "Masuk dengan email OTP terlebih dahulu sebelum mengaktifkan Trial 7 Hari.");
+        }
+
+        var installationId = _fingerprintProvider.GetInstallationId();
+        var expectedHash = _fingerprintProvider.GetDeviceHash();
+        var trial = await _apiClient.StartTrialAsync(
+            stored.SessionToken,
+            installationId,
+            _fingerprintProvider.GetHardwareHash(),
+            GetDeviceLabel(),
+            ct);
+
+        if (!trial.Succeeded || string.IsNullOrWhiteSpace(trial.EntitlementToken))
+        {
+            if (trial.IsUnauthorized)
+            {
+                _licenseStore.Clear();
+            }
+
+            return trial;
+        }
+
+        if (!IsTokenTrustedForDevice(trial.EntitlementToken, expectedHash))
+        {
+            return new RefreshApiResult(false, ErrorMessage: "Tanda tangan token trial dari server tidak valid.");
+        }
+
+        _licenseStore.Save(new StoredLicenseState(
+            SignedToken: trial.EntitlementToken,
+            SessionToken: stored.SessionToken,
+            AccountEmail: stored.AccountEmail,
+            LastObservedUtc: _timeProvider.GetUtcNow()));
+
+        return new RefreshApiResult(
+            true,
+            EntitlementToken: trial.EntitlementToken,
+            StatusMessage: "Trial Creator 7 Hari Gratis berhasil diaktifkan! Profil tanpa batas telah dibuka.");
     }
 
     public async Task<CheckoutApiResult> StartCheckoutAsync(string cadence, CancellationToken ct = default)
@@ -361,8 +431,8 @@ public sealed class LicenseAccountService
                 return new RefreshApiResult(
                     true,
                     StatusMessage: isInitialSignIn
-                        ? "Berhasil masuk! Akun ini belum memiliki langganan Creator aktif — pilih paket Bulanan atau Tahunan di bawah untuk upgrade."
-                        : "Belum ada pembayaran langganan Creator yang tercatat aktif untuk akun ini.",
+                        ? "Berhasil masuk! Klaim Trial Creator 7 Hari Gratis (jika belum pernah dipakai) atau pilih paket Bulanan/Tahunan/Permanen di bawah."
+                        : "Belum ada pembayaran paket Creator yang tercatat aktif untuk akun ini.",
                     IsSubscriptionInactive: true);
 
             case DeviceActivationStatus.DeviceLimitReached:
@@ -375,6 +445,17 @@ public sealed class LicenseAccountService
                 return new RefreshApiResult(
                     false,
                     ErrorMessage: "Batas maksimal 2 perangkat aktif tercapai pada langganan Creator Anda. Nonaktifkan salah satu perangkat lama pada daftar di bawah, lalu klik 'Aktifkan / Perbarui Status Lisensi'.");
+
+            case DeviceActivationStatus.PermanentBoundToOtherWindows:
+                _licenseStore.Save(new StoredLicenseState(
+                    SignedToken: string.Empty,
+                    SessionToken: sessionToken,
+                    AccountEmail: accountEmail,
+                    LastObservedUtc: _timeProvider.GetUtcNow()));
+
+                return new RefreshApiResult(
+                    false,
+                    ErrorMessage: "Lisensi Creator Permanen pada akun ini terkunci pada instalasi Windows sebelumnya (hangus jika Windows rusak / di-install ulang). Silakan pilih paket baru di bawah untuk mengaktifkan perangkat ini.");
 
             case DeviceActivationStatus.Unauthorized:
                 _licenseStore.Clear();

@@ -1,7 +1,7 @@
 # Catatan Rilis — Switchly 2.0.1
 
-**Tanggal:** 2026-12-01  
-**Kanal:** Rilis Publik v2.0.1 (Free hingga 5 profil lokal tanpa login + Switchly Creator via Midtrans)  
+**Tanggal:** 2026-12-02  
+**Kanal:** Rilis Publik v2.0.1 (Free hingga 5 profil tanpa login + Trial Creator 7 Hari Gratis + Switchly Creator mulai Rp 20.000/bln via Midtrans)  
 **OS Resmi:** Windows 11 x64
 
 ## Fitur Utama

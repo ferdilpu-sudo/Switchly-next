@@ -5,8 +5,9 @@ namespace Switchly.Application.Entitlements;
 /// <summary>
 /// Offline-first entitlement engine integrated with live <c>Switchly.Licensing.Api</c> (D16, D19, REQ-012, REQ-013):
 /// - Free tier (no account required): up to 5 active profiles, multi-tab &amp; pop-out windows included, 0 mandatory network calls.
-/// - Switchly Creator (Rp 35.000/month or Rp 350.000/year via Midtrans Snap): unlimited profiles, up to 2 active PCs,
-///   verified locally via ECDSA P-256 SHA-256 signed token cached with DPAPI + clock-rollback guard.
+/// - Trial Creator 7 Hari Gratis: 1x per email, installation, and Windows hardware via email OTP.
+/// - Switchly Creator (Rp 20.000/bln, Rp 150.000/thn hingga 2 PC, atau Rp 350.000 Permanen khusus 1 instalasi Windows):
+///   unlimited profiles, verified locally via ECDSA P-256 SHA-256 signed token cached with DPAPI + clock-rollback guard.
 /// - Non-destructive graceful downgrade: profiles above the Free quota are never deleted.
 /// </summary>
 public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
@@ -85,8 +86,39 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
             }
         }
 
-        var expiresAtUtc = DateTimeOffset.FromUnixTimeSeconds(payload.ExpiresAt);
-        var needsRefresh = expiresAtUtc - now <= TimeSpan.FromDays(2);
+        var tokenExpiresAtUtc = DateTimeOffset.FromUnixTimeSeconds(payload.ExpiresAt);
+        var periodEndUtc = payload.SubscriptionPeriodEnd > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(payload.SubscriptionPeriodEnd)
+            : tokenExpiresAtUtc;
+
+        if (payload.IsTrial)
+        {
+            var remainingDays = Math.Max(1, (int)Math.Ceiling((periodEndUtc - now).TotalDays));
+            return new EntitlementSnapshot(
+                ActiveTier: SubscriptionTier.TrialPro,
+                RequiresAccount: true,
+                MaxProfiles: null,
+                IsOfflineReady: true,
+                DisplayBadge: $"Trial Creator ({remainingDays} Hari)",
+                ExpiresAtUtc: periodEndUtc,
+                UpdatesUntilUtc: periodEndUtc,
+                NeedsOnlineRefresh: false);
+        }
+
+        if (payload.IsPermanent)
+        {
+            return new EntitlementSnapshot(
+                ActiveTier: SubscriptionTier.ProPerpetual,
+                RequiresAccount: true,
+                MaxProfiles: null,
+                IsOfflineReady: true,
+                DisplayBadge: "Creator Permanen",
+                ExpiresAtUtc: null,
+                UpdatesUntilUtc: null,
+                NeedsOnlineRefresh: false);
+        }
+
+        var needsRefresh = tokenExpiresAtUtc - now <= TimeSpan.FromDays(2);
 
         return new EntitlementSnapshot(
             ActiveTier: SubscriptionTier.ProSubscription,
@@ -94,8 +126,8 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
             MaxProfiles: null,
             IsOfflineReady: true,
             DisplayBadge: "Switchly Creator",
-            ExpiresAtUtc: expiresAtUtc,
-            UpdatesUntilUtc: expiresAtUtc,
+            ExpiresAtUtc: periodEndUtc,
+            UpdatesUntilUtc: periodEndUtc,
             NeedsOnlineRefresh: needsRefresh);
     }
 
@@ -147,7 +179,7 @@ public sealed class SignedTokenEntitlementService : IFeatureEntitlementService
         return new FeatureEntitlementDecision(
             false,
             snapshot.ActiveTier,
-            $"Paket Free mendukung hingga {snapshot.MaxProfiles.Value} profil aktif tanpa login. Masuk akun atau upgrade ke Switchly Creator (Rp 35.000/bln atau Rp 350.000/thn) untuk profil tanpa batas.");
+            $"Paket Free mendukung hingga {snapshot.MaxProfiles.Value} profil aktif tanpa login. Masuk akun untuk klaim Trial Creator 7 Hari Gratis atau upgrade ke Switchly Creator (Rp 20.000/bln, Rp 150.000/thn, atau Rp 350.000 Permanen) untuk profil tanpa batas.");
     }
 
     public FeatureEntitlementDecision CanOpenProfile(Guid profileId, IReadOnlyList<Guid> orderedActiveProfileIds)

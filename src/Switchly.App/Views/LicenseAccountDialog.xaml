@@ -4,7 +4,7 @@
         xmlns:themes="clr-namespace:Switchly.App.Themes"
         Style="{StaticResource ThemedWindowStyle}"
         Title="Akun &amp; Lisensi — Switchly"
-        Width="540"
+        Width="568"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize">
@@ -17,7 +17,7 @@
             </StackPanel>
         </Border>
 
-        <ScrollViewer MaxHeight="500" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+        <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
             <StackPanel>
                 <!-- Header + Current Plan Badge -->
                 <DockPanel Margin="0,0,0,14">
@@ -52,7 +52,7 @@
                     <StackPanel>
                         <TextBlock Text="Masuk / Daftar Akun (Email OTP)" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
-                        <TextBlock Text="Masuk dengan email Anda untuk mengaktifkan langganan Switchly Creator yang sudah dimiliki atau upgrade ke Creator (profil tanpa batas, hingga 2 PC Windows). Seluruh cookie dan sesi browser tetap tersimpan lokal di PC ini."
+                        <TextBlock Text="Masuk dengan email Anda untuk klaim Trial Creator 7 Hari Gratis (1x per akun &amp; PC), mengaktifkan lisensi yang sudah dimiliki, atau memilih paket Creator mulai Rp 20.000/bln. Seluruh cookie dan sesi browser tetap tersimpan lokal di PC ini."
                                    FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,3,0,10"/>
 
                         <DockPanel Margin="0,0,0,8">
@@ -75,7 +75,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Section 2: Signed-in Account, Midtrans Creator Checkout & Active Devices -->
+                <!-- Section 2: Signed-in Account, 7-Day Trial, Creator Plans & Active Devices -->
                 <Border x:Name="SignedInSection" Visibility="Collapsed" Background="{DynamicResource BgSurfaceBrush}"
                         BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
                         CornerRadius="10" Padding="16,14" Margin="0,0,0,14">
@@ -91,36 +91,71 @@
                             </StackPanel>
                         </DockPanel>
 
-                        <TextBlock Text="Upgrade / Perpanjang Switchly Creator (Midtrans — QRIS, Virtual Account, E-Wallet)"
+                        <!-- 7-Day Free Trial Banner (Shown only when eligible) -->
+                        <Border x:Name="TrialOfferCard" Visibility="Collapsed"
+                                Background="{DynamicResource AccentSoftBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                                CornerRadius="9" Padding="12,10" Margin="0,0,0,12">
+                            <DockPanel>
+                                <Button x:Name="StartTrialButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButtonStyle}"
+                                        Content="Aktifkan Trial 7 Hari" Click="OnStartTrialClick"
+                                        Padding="12,6" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="Coba Switchly Creator 7 Hari Gratis" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="Buka profil tanpa batas selama 7 hari penuh tanpa biaya (berlaku 1x per akun &amp; PC)."
+                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <TextBlock Text="Pilih Paket Switchly Creator (Midtrans — QRIS, Virtual Account, E-Wallet)"
                                    FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
 
-                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                        <UniformGrid Columns="3" Margin="0,0,0,7">
                             <Button x:Name="CheckoutMonthlyButton" Style="{StaticResource GhostButtonStyle}"
-                                    Click="OnCheckoutMonthlyClick" Padding="10,10" Margin="0,0,5,0">
+                                    Click="OnCheckoutMonthlyClick" Padding="8,10" Margin="0,0,4,0">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="Creator Bulanan" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Rp 35.000 / bln" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                                               HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    <TextBlock Text="Bulanan" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Rp 20.000" FontSize="13" FontWeight="Bold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,2,0,1"/>
+                                    <TextBlock Text="per bln • Maks 2 PC" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="CheckoutAnnualButton" Style="{StaticResource PrimaryButtonStyle}"
-                                    Click="OnCheckoutAnnualClick" Padding="10,10" Margin="5,0,0,0">
+                                    Click="OnCheckoutAnnualClick" Padding="8,10" Margin="2,0,2,0">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="Creator Tahunan ★" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Rp 350.000 / thn (Hemat 2 Bln)" FontSize="11.5" Foreground="White"
-                                               HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    <TextBlock Text="Tahunan ★" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Rp 150.000" FontSize="13" FontWeight="Bold" Foreground="White"
+                                               HorizontalAlignment="Center" Margin="0,2,0,1"/>
+                                    <TextBlock Text="per thn • Hemat 37%" FontSize="10.5" Foreground="White"
+                                               HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="CheckoutPermanentButton" Style="{StaticResource GhostButtonStyle}"
+                                    Click="OnCheckoutPermanentClick" Padding="8,10" Margin="4,0,0,0">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="Permanen" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Rp 350.000" FontSize="13" FontWeight="Bold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,2,0,1"/>
+                                    <TextBlock Text="1x bayar • 1 Windows*" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
+
+                        <TextBlock Text="*Bulanan &amp; Tahunan mendukung hingga 2 PC Windows (bisa dipindah). Paket Permanen terkunci khusus pada 1 instalasi Windows di PC ini (tidak dapat dipindah &amp; hangus jika Windows rusak / install ulang)."
+                                   FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
                         <Button x:Name="RefreshLicenseButton" Style="{StaticResource GhostButtonStyle}"
                                 Content="Aktifkan / Perbarui Status Lisensi (Setelah Bayar QRIS/VA)"
                                 Click="OnRefreshLicenseClick" Padding="12,7" HorizontalAlignment="Stretch" Margin="0,0,0,12"/>
 
-                        <!-- Active Devices Management (Max 2 PCs) -->
+                        <!-- Active Devices Management -->
                         <Border BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                             <StackPanel>
-                                <TextBlock Text="Perangkat Aktif (Maks. 2 PC Windows)" FontSize="12.5" FontWeight="SemiBold"
+                                <TextBlock Text="Perangkat Aktif" FontSize="12.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
                                 <TextBlock x:Name="DevicesEmptyText"
                                            Text="Belum ada perangkat Creator yang diaktifkan pada akun ini."
@@ -133,7 +168,9 @@
                                                     BorderThickness="1" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
                                                 <DockPanel>
                                                     <Button DockPanel.Dock="Right" Style="{StaticResource GhostButtonStyle}"
-                                                            Content="Nonaktifkan" Click="OnDeactivateDeviceClick" Tag="{Binding}"
+                                                            Content="{Binding ActionButtonText}"
+                                                            IsEnabled="{Binding CanDeactivate}"
+                                                            Click="OnDeactivateDeviceClick" Tag="{Binding}"
                                                             Padding="9,4" FontSize="11.5" Margin="8,0,0,0"/>
                                                     <StackPanel VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding DisplayLabel}" FontSize="12.5" FontWeight="SemiBold"

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Switchly Licensing database backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=switchly-licensing-backup.service
+
+[Install]
+WantedBy=timers.target

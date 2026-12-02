@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.1 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D19` complete; **149/149 desktop + 5/5 server tests PASS**; live `https://api.switchly.site` Creator licensing & Midtrans billing active; CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.1 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D19` complete; **150/150 desktop + 42/42 server tests PASS**; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -45,7 +45,7 @@ The Windows 10 target needs explicit qualification. Microsoft currently lists .N
 dotnet restore .\Switchly.sln
 dotnet build .\Switchly.sln -c Release
 dotnet test .\Switchly.sln -c Release
-dotnet test .\server\Switchly.LicenseApi.Tests\Switchly.LicenseApi.Tests.csproj -c Release
+dotnet test .\server\Switchly.Licensing.Api.Tests\Switchly.Licensing.Api.Tests.csproj -c Release
 ```
 
 M-001 engine spike artifacts live under `artifacts/engine-spike/`; M-008 compatibility and QA evidence lives in [docs/compatibility-and-qa-matrix.md](./docs/compatibility-and-qa-matrix.md).
@@ -64,8 +64,9 @@ tests/
   Switchly.Application.Tests/
   Switchly.Infrastructure.Tests/
 server/
-  Switchly.LicenseApi/
-  Switchly.LicenseApi.Tests/
+  Switchly.Licensing.Api/
+  Switchly.Licensing.Api.Tests/
+  deploy/oracle/
 packaging/
 artifacts/
 docs/
@@ -75,11 +76,11 @@ This is a proposed layout. Keep each source file focused on one primary responsi
 
 ## 6. Configuration
 
-No environment variables or service credentials are required for local Free / Beta usage.
+No environment variables or service credentials are required for local Free usage (up to 5 active profiles offline).
 
-Optional GA commercial licensing overrides (`D16`, read by `HttpLicenseApiClient` or `%LOCALAPPDATA%\SwitchlyNext\Data\license-config.json`):
+Optional DEBUG-only commercial licensing overrides (`D19`, read by `HttpLicenseApiClient` in `DEBUG` builds; `Release` builds pin `https://api.switchly.site` and the production ECDSA P-256 public key at compile time):
 - `SWITCHLY_LICENSE_API_URL` (e.g., `https://api.switchly.site`)
-- `SWITCHLY_ED25519_PUBLIC_KEY` (32-byte Base64 Ed25519 public key)
+- `SWITCHLY_ENTITLEMENT_PUBLIC_KEY_B64` (Base64 PEM ECDSA P-256 public key)
 - `SWITCHLY_ENFORCE_LICENSING` (`true` | `false`)
 
 Never put real secrets or private keys in documentation or source control.
@@ -119,9 +120,9 @@ The original Switchly repository is reference-only. This generation starts from 
 - Profile storage is isolated per direct-child `<profile-guid>` context (`ADR-011`); validated in M-001 on Windows 11.
 - Chrome/Edge cookies and login sessions are intentionally not imported (`ADR-010`), and cross-device backup restore does not carry device-bound Chromium cookies (D3).
 - Unattended scheduled backups (D2, `REQ-017`) and optional extensions (`REQ-007`, M-005) are deferred post-MVP. (Encrypted password vault & CSV import were reopened and implemented per D6.)
-- Commercial billing direction is locked per `D16` (Free max 5 profiles without login, 7-day Pro Trial with email OTP, Midtrans Snap IDR hybrid subscription/perpetual, offline-tolerant Ed25519 tokens); Beta builds remain unlocked by default.
+- Commercial billing and licensing are active per `D19`: Free max 5 active profiles without login, 7-day Free Creator Trial (1x per email/installation/hardware), Creator Bulanan (`Rp 20.000/month`), Creator Tahunan (`Rp 150.000/year`, max 2 PCs), and Creator Permanen (`Rp 350.000` one-time, locked to 1 Windows installation) via Midtrans Snap + ECDSA P-256 offline tokens.
 - Official supported OS is Windows 11 x64 (`D8` / `OPEN-002`); Windows 10 is best-effort/unsupported.
 
 ## 11. Current next step
 
-**v2.0.1 (`2.0.1.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, integrated directly with the live production `Switchly.Licensing.Api` (`https://api.switchly.site`) for Free (max 5 active profiles) and Switchly Creator (`Rp 35.000/month` or `Rp 350.000/year` via Midtrans Snap, max 2 PCs, ECDSA P-256 offline tokens, automatic v1 DPAPI migration per `D19`).
+**v2.0.1 (`2.0.1.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, integrated directly with the live production `Switchly.Licensing.Api` (`https://api.switchly.site`) for Free (max 5 active profiles), 7-Day Free Creator Trial, and Switchly Creator (`Rp 20.000/month`, `Rp 150.000/year` up to 2 PCs, or `Rp 350.000` single-Windows Permanent via Midtrans Snap, ECDSA P-256 offline tokens, automatic v1 DPAPI migration per `D19`).

@@ -37,4 +37,6 @@ public interface IDeviceFingerprintProvider
     Guid GetInstallationId();
 
     string GetDeviceHash();
+
+    string GetHardwareHash();
 }

@@ -1,0 +1,26 @@
+[Unit]
+Description=Switchly Licensing API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=switchly
+Group=switchly
+WorkingDirectory=/opt/switchly/licensing/current
+EnvironmentFile=/etc/switchly-licensing.env
+ExecStart=/opt/switchly/licensing/current/Switchly.Licensing.Api
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGINT
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/switchly-licensing
+ReadOnlyPaths=/etc/switchly-licensing/entitlement-private.pem
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

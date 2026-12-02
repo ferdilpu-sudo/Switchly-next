@@ -113,7 +113,7 @@ else {
 }
 
 $allReleasePackages = Get-ChildItem -Path $releaseDir -File |
-    Where-Object { $_.Name -match '\.(msixbundle|msix|exe|zip)$' } |
+    Where-Object { $_.Name -match '\.(msixbundle|msix|exe|zip|tar\.gz)$' } |
     Sort-Object Name
 $checksumLines = foreach ($pkg in $allReleasePackages) {
     $pkgHash = (Get-FileHash -Path $pkg.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

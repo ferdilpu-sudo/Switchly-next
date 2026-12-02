@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Switchly Privacy Policy</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 40px 24px 64px;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      line-height: 1.6;
+    }
+    h1, h2 { line-height: 1.25; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td {
+      border: 1px solid #8886;
+      padding: 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    .muted { opacity: .72; }
+    code { font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Switchly Privacy Policy</h1>
+    <p class="muted">Last updated: December 2, 2026</p>
+
+    <p>
+      This policy explains how Switchly handles information when you use the
+      Switchly Windows desktop application and the Switchly Creator licensing
+      service.
+    </p>
+
+    <h2>1. Data that stays on your Windows device</h2>
+    <p>
+      Switchly is designed so that provider browser sessions stay local.
+      Cookies, local storage, IndexedDB, provider session state, encrypted
+      Password Vault credentials, and isolated Chromium (CEF) profile folders
+      are stored on your device and are not uploaded to the Switchly licensing
+      service.
+    </p>
+    <p>
+      Local application data can also include provider account labels,
+      workspace metadata, groups, projects, prompts, recent-workspace state,
+      download metadata, diagnostics, and other settings required for the
+      desktop experience.
+    </p>
+
+    <h2>2. Data handled by the Switchly licensing service</h2>
+    <p>
+      When you sign in to a Switchly account or use Switchly Creator, the
+      service may process:
+    </p>
+    <ul>
+      <li>your email address;</li>
+      <li>authentication challenge metadata and hashed verification codes;</li>
+      <li>hashed session tokens;</li>
+      <li>Creator plan, subscription status, and expiration information;</li>
+      <li>Midtrans order and transaction identifiers and payment status;</li>
+      <li>a random installation identifier stored as a one-way SHA-256 hash (used to enforce Creator device limits and single-Windows Permanent license binding);</li>
+      <li>a one-way SHA-256 hardware identifier digest when checking or claiming the one-time 7-day free Creator trial (used strictly to prevent duplicate free-trial abuse);</li>
+      <li>the Windows device name shown to you in device management; and</li>
+      <li>device activation and last-seen timestamps.</li>
+    </ul>
+
+    <p>
+      Switchly does not collect provider passwords, provider cookies, provider
+      access tokens, provider page contents, browsing history, or isolated
+      Chromium profile folders through the licensing service.
+    </p>
+
+    <h2>3. Why this data is used</h2>
+    <p>
+      Service data is used only to authenticate your Switchly account,
+      deliver and verify Creator entitlements, enforce the Creator device
+      limit, process subscription payments, prevent duplicate payment
+      application, provide account controls, operate backups, and protect the
+      service against abuse.
+    </p>
+
+    <h2>4. Payments and email delivery</h2>
+    <p>
+      Creator checkout is handled by Midtrans. Payment details such as card
+      numbers or online-banking credentials are entered on Midtrans-controlled
+      surfaces and are not stored by Switchly. Switchly stores only the order,
+      transaction identifiers, amount, cadence, and status needed for
+      entitlement and accounting records.
+    </p>
+    <p>
+      A third-party email delivery provider is used to send one-time sign-in
+      codes. That provider receives the destination email address and message
+      content needed to deliver the code.
+    </p>
+
+    <h2>5. Other providers opened inside Switchly</h2>
+    <p>
+      When you open services such as Google Flow or other supported web
+      services, browser traffic goes to that service. Those providers operate
+      under their own terms and privacy policies. Switchly does not become the
+      controller of data you submit directly to those services merely because
+      they are displayed in an isolated Chromium session.
+    </p>
+
+    <h2>6. Service providers and disclosures</h2>
+    <p>
+      Switchly may use infrastructure, encrypted backup storage, email
+      delivery, payment processing, and Microsoft Store distribution
+      providers to operate the product. Information is disclosed only as
+      needed for those functions, legal obligations, security, fraud
+      prevention, or dispute handling. Switchly does not sell personal data
+      or provide personal data to advertising networks or data brokers.
+    </p>
+
+    <h2>7. Retention</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Retention</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Switchly account identity and active subscription metadata</td>
+          <td>Until the account is deleted or the data is no longer needed to provide the account.</td>
+        </tr>
+        <tr>
+          <td>Expired authentication challenges</td>
+          <td>Up to 24 hours after expiration.</td>
+        </tr>
+        <tr>
+          <td>Expired or revoked authentication sessions</td>
+          <td>Up to 30 days after expiration or revocation.</td>
+        </tr>
+        <tr>
+          <td>Deactivated Creator device records</td>
+          <td>Up to 90 days after deactivation.</td>
+        </tr>
+        <tr>
+          <td>Billing orders and payment event records</td>
+          <td>Up to 10 years for accounting, dispute, audit, and legal recordkeeping needs, or longer when required by law.</td>
+        </tr>
+        <tr>
+          <td>Encrypted operational database backups</td>
+          <td>Up to 30 days before normal backup rotation removes them.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>8. Delete your Switchly account</h2>
+    <p>
+      A signed-in user can open <strong>Manage Switchly Creator</strong> in
+      the desktop app and choose <strong>Delete Switchly account</strong>.
+      Deletion removes the account email, authentication records,
+      subscription record, and Creator device records from the active
+      licensing database. Existing billing and payment records are retained
+      for the period described above but are detached from the deleted
+      Switchly user identity.
+    </p>
+    <p>
+      Account deletion does not automatically delete provider browser
+      profiles stored locally on your PC. Those local profiles can be removed
+      separately from Switchly's Accounts interface. Copies of deleted server
+      data may remain in encrypted backups until the backup retention period
+      expires.
+    </p>
+
+    <h2>9. Security</h2>
+    <p>
+      Switchly uses HTTPS for service traffic. Desktop account tokens are
+      protected with Windows DPAPI. Server-side session tokens and one-time
+      verification codes are stored as hashes rather than plaintext.
+      Creator entitlements are cryptographically signed. Production database
+      backups are encrypted before off-host storage.
+    </p>
+
+    <h2>10. Your choices</h2>
+    <p>
+      You can sign out, deactivate Creator devices, delete your Switchly
+      account, remove local provider profiles, or uninstall the application.
+      For account, billing, support, privacy, or data-access requests, contact
+      <a href="mailto:ferdi.lpu@gmail.com">ferdi.lpu@gmail.com</a>.
+    </p>
+
+    <h2>11. Changes to this policy</h2>
+    <p>
+      This policy may be updated when Switchly's features, service providers,
+      or data practices change. The current version will remain available at
+      this URL with its updated date.
+    </p>
+  </main>
+</body>
+</html>

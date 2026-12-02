@@ -1254,7 +1254,7 @@
                                                                    Foreground="{DynamicResource AccentBrush}"/>
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="Mode Free (maks. 5 profil aktif) berjalan 100% lokal tanpa login. Masuk dengan email OTP untuk mengaktifkan atau berlangganan Switchly Creator (Rp 35.000/bln atau Rp 350.000/thn via QRIS / Virtual Account / E-Wallet)."
+                                                <TextBlock Text="Mode Free (maks. 5 profil aktif) berjalan 100% lokal tanpa login. Masuk dengan email OTP untuk klaim Trial Creator 7 Hari Gratis atau pilih paket Switchly Creator (Rp 20.000/bln, Rp 150.000/thn, atau Rp 350.000 Permanen 1 Windows via QRIS / Virtual Account / E-Wallet)."
                                                            FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </DockPanel>

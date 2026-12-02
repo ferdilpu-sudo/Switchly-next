@@ -52,7 +52,10 @@ public sealed record SignedLicensePayload(
     int MaxServicesWithAccounts = int.MaxValue,
     int MaxWorkspaceTabs = int.MaxValue,
     bool AllowSecondaryWindows = true,
-    bool AllowCustomServices = true);
+    bool AllowCustomServices = true,
+    bool IsPermanent = false,
+    bool IsTrial = false,
+    long SubscriptionPeriodEnd = 0);
 
 public sealed record StoredLicenseState(
     string SignedToken,

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Switchly.Application.Entitlements;
@@ -21,6 +22,7 @@ public sealed class WindowsDeviceFingerprintProvider : IDeviceFingerprintProvide
     private readonly object _sync = new();
     private Guid _cachedInstallationId;
     private string? _cachedHash;
+    private string? _cachedHardwareHash;
 
     public WindowsDeviceFingerprintProvider(
         string dataDirectory,
@@ -76,9 +78,74 @@ public sealed class WindowsDeviceFingerprintProvider : IDeviceFingerprintProvide
         }
     }
 
+    public string GetHardwareHash()
+    {
+        lock (_sync)
+        {
+            if (_cachedHardwareHash is not null)
+            {
+                return _cachedHardwareHash;
+            }
+
+            var machineGuid = TryReadWindowsMachineGuid();
+            _cachedHardwareHash = !string.IsNullOrWhiteSpace(machineGuid)
+                ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"switchly-hw-v1:{machineGuid.Trim().ToLowerInvariant()}")))
+                    .ToLowerInvariant()
+                : GetDeviceHash();
+            return _cachedHardwareHash;
+        }
+    }
+
     public static string ComputeInstallationHash(Guid installationId) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(installationId.ToString("D"))))
             .ToLowerInvariant();
+
+    private static string? TryReadWindowsMachineGuid()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            const uint rrfRtRegSz = 0x00000002;
+            const uint rrfSubkeyWow6464Key = 0x00010000;
+            uint size = 256;
+            var buffer = new char[128];
+            var rc = RegGetValueW(
+                new IntPtr(unchecked((int)0x80000002)), // HKEY_LOCAL_MACHINE
+                @"SOFTWARE\Microsoft\Cryptography",
+                "MachineGuid",
+                rrfRtRegSz | rrfSubkeyWow6464Key,
+                out _,
+                buffer,
+                ref size);
+
+            if (rc != 0 || size < 2)
+            {
+                return null;
+            }
+
+            var charCount = Math.Max(0, (int)(size / 2) - 1);
+            var value = new string(buffer, 0, Math.Min(charCount, buffer.Length)).Trim('\0', ' ', '\t', '\r', '\n');
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int RegGetValueW(
+        IntPtr hkey,
+        string lpSubKey,
+        string lpValue,
+        uint dwFlags,
+        out uint pdwType,
+        [Out] char[] pvData,
+        ref uint pcbData);
 
     private bool TryReadPersistedId(out Guid id)
     {

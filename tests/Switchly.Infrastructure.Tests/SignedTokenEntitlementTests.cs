@@ -175,6 +175,55 @@ public sealed class SignedTokenEntitlementTests : IDisposable
     }
 
     [Fact]
+    public void TrialAndPermanentTokens_ResolveExpectedTiersAndBadges()
+    {
+        var now = new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero);
+        var store = new InMemoryLicenseStore();
+        var clock = new FixedTimeProvider(now.AddDays(2));
+        var fp = new FixedFingerprintProvider(_installationId);
+        var svc = new SignedTokenEntitlementService(store, _verifier, fp, clock);
+
+        // 7-day Trial token (2 days elapsed -> 5 days remaining)
+        var trialPayload = new SignedLicensePayload(
+            Version: 1,
+            Subject: Guid.NewGuid(),
+            Plan: "Creator",
+            InstallationHash: _installationHash,
+            IssuedAt: now.ToUnixTimeSeconds(),
+            ExpiresAt: now.AddDays(7).ToUnixTimeSeconds(),
+            IsPermanent: false,
+            IsTrial: true,
+            SubscriptionPeriodEnd: now.AddDays(7).ToUnixTimeSeconds());
+        store.Save(new StoredLicenseState(Sign(trialPayload), "sess", "trial@switchly.site", now));
+
+        var trialSnap = svc.GetCurrentEntitlement();
+        Assert.Equal(SubscriptionTier.TrialPro, trialSnap.ActiveTier);
+        Assert.Null(trialSnap.MaxProfiles);
+        Assert.Equal("Trial Creator (5 Hari)", trialSnap.DisplayBadge);
+        Assert.False(trialSnap.NeedsOnlineRefresh);
+
+        // Permanent single-Windows token (Rp 350.000)
+        var permPayload = new SignedLicensePayload(
+            Version: 1,
+            Subject: Guid.NewGuid(),
+            Plan: "Creator",
+            InstallationHash: _installationHash,
+            IssuedAt: now.ToUnixTimeSeconds(),
+            ExpiresAt: 4102444800L,
+            IsPermanent: true,
+            IsTrial: false,
+            SubscriptionPeriodEnd: 4102444800L);
+        store.Save(new StoredLicenseState(Sign(permPayload), "sess", "perm@switchly.site", now));
+
+        var permSnap = svc.GetCurrentEntitlement();
+        Assert.Equal(SubscriptionTier.ProPerpetual, permSnap.ActiveTier);
+        Assert.Null(permSnap.MaxProfiles);
+        Assert.Equal("Creator Permanen", permSnap.DisplayBadge);
+        Assert.Null(permSnap.ExpiresAtUtc);
+        Assert.False(permSnap.NeedsOnlineRefresh);
+    }
+
+    [Fact]
     public void LegacyV1DpapiMigration_ImportsInstallationIdAndTokensSeamlessly()
     {
         if (!OperatingSystem.IsWindows())
@@ -235,6 +284,7 @@ public sealed class SignedTokenEntitlementTests : IDisposable
     {
         public Guid GetInstallationId() => id;
         public string GetDeviceHash() => WindowsDeviceFingerprintProvider.ComputeInstallationHash(id);
+        public string GetHardwareHash() => WindowsDeviceFingerprintProvider.ComputeInstallationHash(id);
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset currentUtc) : TimeProvider
