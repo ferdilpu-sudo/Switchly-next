@@ -55,4 +55,8 @@ public sealed class BrowserTabItemViewModel : ViewModelBase
         get => _crashReason;
         set => SetProperty(ref _crashReason, value);
     }
+
+    public DateTimeOffset LastAutoRecoveryUtc { get; set; }
+
+    public bool PendingAutoRestoreOnActivate { get; set; }
 }

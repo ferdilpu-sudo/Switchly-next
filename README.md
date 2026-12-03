@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.1 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D19` complete; **150/150 desktop + 42/42 server tests PASS**; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.2 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D20` complete; **151/151 desktop + 42/42 server tests PASS**; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; 8 GB RAM renderer stability hardening (`D20`) + CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -125,4 +125,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-**v2.0.1 (`2.0.1.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, integrated directly with the live production `Switchly.Licensing.Api` (`https://api.switchly.site`) for Free (max 5 active profiles), 7-Day Free Creator Trial, and Switchly Creator (`Rp 20.000/month`, `Rp 150.000/year` up to 2 PCs, or `Rp 350.000` single-Windows Permanent via Midtrans Snap, ECDSA P-256 offline tokens, automatic v1 DPAPI migration per `D19`).
+**v2.0.2 (`2.0.2.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, incorporating 8 GB RAM renderer/OSR stability hardening (`D20`) and live `Switchly.Licensing.Api` (`https://api.switchly.site`) Creator plans (`D19`).

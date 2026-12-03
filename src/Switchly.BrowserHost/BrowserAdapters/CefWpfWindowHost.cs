@@ -3,6 +3,7 @@ using System.Windows;
 using CefSharp;
 using CefSharp.Wpf;
 using Switchly.Application.Browser;
+using Switchly.BrowserHost.CefBootstrap;
 using Switchly.BrowserHost.CefCallbacks;
 using Switchly.Domain.Browser;
 
@@ -14,13 +15,17 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
     private const double ZoomStep = 0.5;
     private const double MinZoomLevel = -3.0;
     private const double MaxZoomLevel = 4.0;
+    private const int BackgroundTabFrameRate = 1;
+
+    private static readonly int ActiveTabFrameRate = CefBrowserRuntime.IsLowMemoryMachine ? 30 : 60;
 
     private readonly ChromiumWebBrowser _browser;
     private readonly ProfileLifeSpanHandler _lifeSpanHandler;
     private double _zoomLevel;
+    private bool _isSurfaceActive = true;
     private bool _disposed;
 
-    public CefWpfWindowHost(CefProfileContext profileContext, string initialUrl)
+    public CefWpfWindowHost(CefProfileContext profileContext, string initialUrl, Action<string>? diagnosticLogger = null)
     {
         ArgumentNullException.ThrowIfNull(profileContext);
 
@@ -33,12 +38,15 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         {
             BrowserSettings = new BrowserSettings
             {
-                WindowlessFrameRate = 60,
+                WindowlessFrameRate = ActiveTabFrameRate,
             },
             RequestContext = profileContext.RequestContext,
             LifeSpanHandler = _lifeSpanHandler,
             DownloadHandler = new ProfileDownloadHandler(profileContext.ProfileId, evt => DownloadUpdated?.Invoke(evt)),
-            RequestHandler = new ProfileRequestHandler(reason => RendererCrashed?.Invoke(reason)),
+            RequestHandler = new ProfileRequestHandler(
+                reason => RendererCrashed?.Invoke(reason),
+                (status, errorCode) => diagnosticLogger?.Invoke(
+                    $"CEF renderer terminated for profile {profileContext.ProfileId:D}: Status={status}, ErrorCode=0x{errorCode:X8}.")),
             KeyboardHandler = new ProfileKeyboardHandler(cmd => ShortcutPressed?.Invoke(cmd)),
             DisplayHandler = new ProfileDisplayHandler(
                 msg => StatusMessageChanged?.Invoke(msg),
@@ -60,9 +68,47 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         _browser.AddressChanged += OnBrowserAddressChanged;
         _browser.TitleChanged += OnBrowserTitleChanged;
         _browser.LoadingStateChanged += OnBrowserLoadingStateChanged;
+        _browser.IsBrowserInitializedChanged += OnBrowserInitializedChanged;
     }
 
     public FrameworkElement Control => _browser;
+
+    public void SetSurfaceActive(bool isActive)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _isSurfaceActive = isActive;
+        ApplyTargetFrameRate();
+    }
+
+    private void OnBrowserInitializedChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!_disposed && e.NewValue is true)
+        {
+            ApplyTargetFrameRate();
+        }
+    }
+
+    private void ApplyTargetFrameRate()
+    {
+        try
+        {
+            if (!_disposed && _browser.IsBrowserInitialized)
+            {
+                var host = _browser.GetBrowserHost();
+                if (host is not null)
+                {
+                    host.WindowlessFrameRate = _isSurfaceActive ? ActiveTabFrameRate : BackgroundTabFrameRate;
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
 
     public bool CanGoBack => _browser.CanGoBack;
 
@@ -303,6 +349,7 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         _browser.AddressChanged -= OnBrowserAddressChanged;
         _browser.TitleChanged -= OnBrowserTitleChanged;
         _browser.LoadingStateChanged -= OnBrowserLoadingStateChanged;
+        _browser.IsBrowserInitializedChanged -= OnBrowserInitializedChanged;
         _browser.Dispose();
     }
 

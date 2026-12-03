@@ -189,7 +189,11 @@ public partial class App : System.Windows.Application
         services.AddScoped<ITabSessionService, TabSessionService>();
         services.AddScoped<IBrowserImportService, BrowserImportService>();
         services.AddSingleton<IResourceMonitor, WindowsResourceMonitor>();
-        services.AddSingleton<IBrowserRuntime, CefBrowserRuntime>();
+        services.AddSingleton<IBrowserRuntime>(sp =>
+        {
+            var runtimeLogger = sp.GetRequiredService<ILogger<CefBrowserRuntime>>();
+            return new CefBrowserRuntime(msg => runtimeLogger.LogInformation("{Message}", msg));
+        });
         services.AddSingleton<IProfileSessionManager, ProfileSessionManager>();
         services.AddSingleton<BrowserWindowCoordinator>();
         services.AddSingleton<WorkspaceViewModel>();

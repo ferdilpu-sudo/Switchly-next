@@ -9,8 +9,18 @@ namespace Switchly.BrowserHost.CefBootstrap;
 /// <summary>Sole owner of CefSharp WPF runtime initialization, shutdown, and profile context creation (ADR-003, ADR-011).</summary>
 public sealed class CefBrowserRuntime : IBrowserRuntime
 {
+    private const long LowMemoryThresholdBytes = 10L * 1024 * 1024 * 1024; // <= 10 GB physical RAM (includes 8 GB laptops)
+
+    internal static readonly bool IsLowMemoryMachine = DetectLowMemoryMachine();
+
+    private readonly Action<string>? _diagnosticLogger;
     private string? _rootCachePath;
     private bool _initialized;
+
+    public CefBrowserRuntime(Action<string>? diagnosticLogger = null)
+    {
+        _diagnosticLogger = diagnosticLogger;
+    }
 
     /// <summary>
     /// Runs CefSharp's built-in self-hosted BrowserSubprocess when the host exe is spawned with CEF child arguments
@@ -37,6 +47,8 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         var resolvedLogDir = string.IsNullOrWhiteSpace(logDirectory) ? fullRoot : Path.GetFullPath(logDirectory);
         Directory.CreateDirectory(resolvedLogDir);
 
+        CleanupLegacyVerboseCefLog(resolvedLogDir);
+
         var baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var processPath = Environment.ProcessPath;
         var subprocessPath = !string.IsNullOrWhiteSpace(processPath) && File.Exists(processPath)
@@ -46,23 +58,50 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         var settings = new CefSettings
         {
             RootCachePath = fullRoot,
-            LogFile = Path.Combine(resolvedLogDir, "cef-runtime.log"),
-            LogSeverity = LogSeverity.Error,
             BrowserSubprocessPath = subprocessPath,
             LocalesDirPath = Path.Combine(baseDir, "locales"),
             ResourcesDirPath = baseDir,
+#if DEBUG
+            LogFile = Path.Combine(resolvedLogDir, "cef-runtime.log"),
+            LogSeverity = LogSeverity.Error,
+#else
+            // Disable raw CEF file logging in Release builds to prevent Chrome Runtime VERBOSE1
+            // NetworkDelegate URL dumps (ADR-007 privacy) and avoid multi-megabyte disk I/O stalls.
+            LogSeverity = LogSeverity.Disable,
+#endif
         };
 
 #if DEBUG
         // Local elevated dev sessions would otherwise trigger CEF auto-de-elevation (exit code 38).
         // Never ship do-not-de-elevate in Release builds (rules.md §5).
-        settings.CefCommandLineArgs.Add("do-not-de-elevate", "1");
+        settings.CefCommandLineArgs["do-not-de-elevate"] = "1";
+#else
+        settings.CefCommandLineArgs["log-severity"] = "disable";
 #endif
+
+        // Consolidate same-site pages within the same isolated RequestContext and cap runaway renderer subprocess
+        // bursts on 8 GB Windows machines (BrowserContext / RequestContext storage isolation remains strictly enforced).
+        settings.CefCommandLineArgs["process-per-site"] = "1";
+        settings.CefCommandLineArgs["renderer-process-limit"] = IsLowMemoryMachine ? "6" : "12";
+
+        const string extraDisabledFeatures =
+            "BackForwardCache,Translate,OptimizationHints,OptimizationGuideModelDownloading,SegmentationPlatform,MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion";
+        if (settings.CefCommandLineArgs.TryGetValue("disable-features", out var existingDisabled)
+            && !string.IsNullOrWhiteSpace(existingDisabled))
+        {
+            settings.CefCommandLineArgs["disable-features"] = $"{existingDisabled},{extraDisabledFeatures}";
+        }
+        else
+        {
+            settings.CefCommandLineArgs["disable-features"] = extraDisabledFeatures;
+        }
 
         _initialized = Cef.Initialize(settings);
         if (_initialized)
         {
             _rootCachePath = fullRoot;
+            _diagnosticLogger?.Invoke(
+                $"CEF initialized (LowMemoryHost={IsLowMemoryMachine}, RendererLimit={settings.CefCommandLineArgs["renderer-process-limit"]}).");
         }
 
         return _initialized;
@@ -96,6 +135,35 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
             throw new ArgumentException("Profile context must be created by CefBrowserRuntime.", nameof(profileContext));
         }
 
-        return new CefWpfWindowHost(cefContext, initialUrl);
+        return new CefWpfWindowHost(cefContext, initialUrl, _diagnosticLogger);
+    }
+
+    private static bool DetectLowMemoryMachine()
+    {
+        try
+        {
+            var totalBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            return totalBytes is > 0 and <= LowMemoryThresholdBytes;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void CleanupLegacyVerboseCefLog(string logDir)
+    {
+        try
+        {
+            var legacyLog = Path.Combine(logDir, "cef-runtime.log");
+            if (File.Exists(legacyLog))
+            {
+                File.Delete(legacyLog);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup if file is not locked.
+        }
     }
 }

@@ -119,7 +119,7 @@ public sealed class BrowserWindowCoordinator
         var key = new WorkspaceKey(profileId, workspaceGroupId);
         if (_dockedWorkspaces.TryGetValue(key, out var existing))
         {
-            _activeDockedKey = key;
+            UpdateActiveDockedKey(key);
             ActiveDockedWorkspaceChanged?.Invoke(existing);
             DockedWorkspacesChanged?.Invoke();
         }
@@ -132,7 +132,7 @@ public sealed class BrowserWindowCoordinator
         {
             if (key.GroupId is null)
             {
-                PersistTabs(profileId, docked.WindowId, docked.CaptureOpenTabs());
+                await PersistTabsAsync(profileId, docked.WindowId, docked.CaptureOpenTabs());
             }
 
             _dockedWorkspaces.Remove(key);
@@ -158,9 +158,18 @@ public sealed class BrowserWindowCoordinator
 
     public void ShowDashboard()
     {
-        _activeDockedKey = null;
+        UpdateActiveDockedKey(null);
         ActiveDockedWorkspaceChanged?.Invoke(null);
         DockedWorkspacesChanged?.Invoke();
+    }
+
+    private void UpdateActiveDockedKey(WorkspaceKey? nextKey)
+    {
+        _activeDockedKey = nextKey;
+        foreach (var (k, ws) in _dockedWorkspaces)
+        {
+            ws.SetWorkspaceVisible(nextKey.HasValue && k == nextKey.Value);
+        }
     }
 
     /// <summary>
@@ -181,7 +190,7 @@ public sealed class BrowserWindowCoordinator
 
         if (_dockedWorkspaces.TryGetValue(key, out var existingDocked))
         {
-            _activeDockedKey = key;
+            UpdateActiveDockedKey(key);
             ActiveDockedWorkspaceChanged?.Invoke(existingDocked);
             DockedWorkspacesChanged?.Invoke();
             return;
@@ -217,7 +226,7 @@ public sealed class BrowserWindowCoordinator
             workspaceGroupName: isWebSpace ? workspaceGroupName : null);
 
         _dockedWorkspaces[key] = workspace;
-        _activeDockedKey = key;
+        UpdateActiveDockedKey(key);
         ActiveDockedWorkspaceChanged?.Invoke(workspace);
         DockedWorkspacesChanged?.Invoke();
 
@@ -272,7 +281,7 @@ public sealed class BrowserWindowCoordinator
             {
                 if (key.GroupId is null)
                 {
-                    PersistTabs(profileId, docked.WindowId, docked.CaptureOpenTabs());
+                    await PersistTabsAsync(profileId, docked.WindowId, docked.CaptureOpenTabs());
                 }
 
                 _dockedWorkspaces.Remove(key);
@@ -368,7 +377,7 @@ public sealed class BrowserWindowCoordinator
         var key = new WorkspaceKey(workspace.ProfileId, workspace.WorkspaceGroupId);
         if (key.GroupId is null)
         {
-            PersistTabs(workspace.ProfileId, workspace.WindowId, workspace.CaptureOpenTabs());
+            _ = PersistTabsAsync(workspace.ProfileId, workspace.WindowId, workspace.CaptureOpenTabs());
         }
 
         _dockedWorkspaces.Remove(key);
@@ -391,7 +400,7 @@ public sealed class BrowserWindowCoordinator
         var hasDockedGeneralWorkspace = _dockedWorkspaces.ContainsKey(new WorkspaceKey(profileId, null));
         if (!_suppressWindowClosePersist && !hasDockedGeneralWorkspace)
         {
-            PersistTabs(profileId, window.WindowId, window.CaptureOpenTabs());
+            _ = PersistTabsAsync(profileId, window.WindowId, window.CaptureOpenTabs());
         }
 
         if (_openWindows.TryGetValue(profileId, out var windows))
@@ -427,20 +436,29 @@ public sealed class BrowserWindowCoordinator
         }
     }
 
-    private void PersistTabs(Guid profileId, Guid windowId, IReadOnlyList<TabSnapshotInput> tabs)
+    private async Task PersistTabsAsync(Guid profileId, Guid windowId, IReadOnlyList<TabSnapshotInput> tabs)
     {
         try
         {
-            Task.Run(async () =>
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var tabSessions = scope.ServiceProvider.GetRequiredService<ITabSessionService>();
-                await tabSessions.SaveOpenTabsAsync(profileId, windowId, tabs).ConfigureAwait(false);
-            }).GetAwaiter().GetResult();
+            using var scope = _scopeFactory.CreateScope();
+            var tabSessions = scope.ServiceProvider.GetRequiredService<ITabSessionService>();
+            await tabSessions.SaveOpenTabsAsync(profileId, windowId, tabs).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to persist tab session for profile {ProfileId}.", profileId);
+        }
+    }
+
+    private void PersistTabs(Guid profileId, Guid windowId, IReadOnlyList<TabSnapshotInput> tabs)
+    {
+        try
+        {
+            Task.Run(() => PersistTabsAsync(profileId, windowId, tabs)).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to persist tab session on shutdown for profile {ProfileId}.", profileId);
         }
     }
 

@@ -11,10 +11,14 @@ namespace Switchly.BrowserHost.CefCallbacks;
 internal sealed class ProfileRequestHandler : RequestHandler
 {
     private readonly Action<string> _onRendererCrashed;
+    private readonly Action<CefTerminationStatus, int>? _onDiagnosticLog;
 
-    public ProfileRequestHandler(Action<string> onRendererCrashed)
+    public ProfileRequestHandler(
+        Action<string> onRendererCrashed,
+        Action<CefTerminationStatus, int>? onDiagnosticLog = null)
     {
         _onRendererCrashed = onRendererCrashed ?? throw new ArgumentNullException(nameof(onRendererCrashed));
+        _onDiagnosticLog = onDiagnosticLog;
     }
 
     protected override bool OnBeforeBrowse(
@@ -54,11 +58,13 @@ internal sealed class ProfileRequestHandler : RequestHandler
         int errorCode,
         string errorMessage)
     {
+        _onDiagnosticLog?.Invoke(status, errorCode);
+
         var reason = status switch
         {
+            CefTerminationStatus.OutOfMemory => "Tab kehabisan memori sistem (Out of Memory).",
+            CefTerminationStatus.ProcessWasKilled => "Proses tab dihentikan oleh sistem karena beban memori.",
             CefTerminationStatus.ProcessCrashed => "Proses renderer berhenti tiba-tiba (crash).",
-            CefTerminationStatus.ProcessWasKilled => "Proses renderer dihentikan oleh sistem.",
-            CefTerminationStatus.OutOfMemory => "Proses renderer kehabisan memori (Out of Memory).",
             _ => "Proses renderer berhenti merespons.",
         };
 

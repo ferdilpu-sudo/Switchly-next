@@ -12,7 +12,9 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        if (CefBrowserRuntime.TryRunBrowserSubprocess(args, out var exitCode))
+        if (args.Length > 0
+            && Array.Exists(args, static arg => arg.StartsWith("--type=", StringComparison.Ordinal))
+            && CefBrowserRuntime.TryRunBrowserSubprocess(args, out var exitCode))
         {
             return exitCode;
         }

@@ -30,8 +30,11 @@ public partial class BrowserWorkspaceView : UserControl
     private readonly ObservableCollection<BrowserTabItemViewModel> _tabs = [];
     private readonly ObservableCollection<DownloadItemViewModel> _recentDownloads = [];
     private readonly Stack<string> _recentlyClosedUrls = new();
+    private static readonly TimeSpan AutoRecoveryCooldown = TimeSpan.FromSeconds(30);
+
     private readonly DispatcherTimer _toastTimer;
     private BrowserTabItemViewModel? _activeTab;
+    private bool _isWorkspaceVisible = true;
     private bool _isFullscreen;
     private bool _disposed;
 
@@ -100,6 +103,26 @@ public partial class BrowserWorkspaceView : UserControl
     public event Action<string>? ActiveTitleChanged;
 
     public event Action<bool>? FullscreenModeChanged;
+
+    public void SetWorkspaceVisible(bool isVisible)
+    {
+        if (_disposed || _isWorkspaceVisible == isVisible)
+        {
+            return;
+        }
+
+        _isWorkspaceVisible = isVisible;
+        foreach (var tab in _tabs)
+        {
+            tab.Host.SetSurfaceActive(isVisible && tab == _activeTab);
+        }
+
+        if (isVisible && _activeTab is { PendingAutoRestoreOnActivate: true } active)
+        {
+            active.PendingAutoRestoreOnActivate = false;
+            RecoverOrReloadTab(active);
+        }
+    }
 
     public IReadOnlyList<TabSnapshotInput> CaptureOpenTabs()
         => _tabs.Select(t => new TabSnapshotInput(t.Address, t.Title)).ToList();
@@ -218,10 +241,36 @@ public partial class BrowserWorkspaceView : UserControl
             }
         });
         host.DownloadUpdated += evt => _ = HandleDownloadUpdateAsync(evt);
-        host.RendererCrashed += reason => Dispatcher.BeginInvoke(() =>
+        host.RendererCrashed += reason => Dispatcher.BeginInvoke(async () =>
         {
-            if (_disposed)
+            if (_disposed || !_tabs.Contains(tab))
             {
+                return;
+            }
+
+            var hasRecoverableUrl = !string.IsNullOrWhiteSpace(tab.Address)
+                && !string.Equals(tab.Address, "about:blank", StringComparison.OrdinalIgnoreCase);
+
+            // Background tab / hidden workspace evicted under memory pressure: defer reload seamlessly until activated
+            // (matches Chromium Memory Saver behavior without showing a red error banner).
+            if ((_activeTab != tab || !_isWorkspaceVisible) && hasRecoverableUrl)
+            {
+                tab.PendingAutoRestoreOnActivate = true;
+                return;
+            }
+
+            // Visible active tab: attempt 1 automatic recovery with a 30s anti-loop cooldown before showing red banner.
+            var now = DateTimeOffset.UtcNow;
+            if (hasRecoverableUrl && now - tab.LastAutoRecoveryUtc >= AutoRecoveryCooldown)
+            {
+                tab.LastAutoRecoveryUtc = now;
+                ShowToast("Memori padat — memulihkan tab secara otomatis...");
+                await Task.Delay(350);
+                if (!_disposed && _tabs.Contains(tab))
+                {
+                    RecoverOrReloadTab(tab);
+                }
+
                 return;
             }
 
@@ -355,13 +404,26 @@ public partial class BrowserWorkspaceView : UserControl
             SetFullscreenMode(false);
         }
 
+        if (_activeTab is not null && _activeTab != selected)
+        {
+            _activeTab.Host.SetSurfaceActive(false);
+        }
+
         _activeTab = selected;
+        selected.Host.SetSurfaceActive(_isWorkspaceVisible);
         BrowserContainer.Content = selected.Host.Control;
         AddressBox.Text = selected.Address;
         UpdateSecurityIcon(selected.Address);
         HoverStatusBubble.Visibility = Visibility.Collapsed;
         DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
         AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+
+        if (_isWorkspaceVisible && selected.PendingAutoRestoreOnActivate)
+        {
+            selected.PendingAutoRestoreOnActivate = false;
+            RecoverOrReloadTab(selected);
+        }
+
         SyncCrashBanner();
         ActiveTitleChanged?.Invoke($"{selected.Title} — {_profile.Name} | Switchly");
         UpdateNavigationButtons();
