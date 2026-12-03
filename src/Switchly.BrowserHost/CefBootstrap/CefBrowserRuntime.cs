@@ -81,8 +81,9 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
 
         // Consolidate same-site pages within the same isolated RequestContext and cap runaway renderer subprocess
         // bursts on 8 GB Windows machines (BrowserContext / RequestContext storage isolation remains strictly enforced).
+        var rendererLimit = IsLowMemoryMachine ? "6" : "12";
         settings.CefCommandLineArgs["process-per-site"] = "1";
-        settings.CefCommandLineArgs["renderer-process-limit"] = IsLowMemoryMachine ? "6" : "12";
+        settings.CefCommandLineArgs["renderer-process-limit"] = rendererLimit;
 
         const string extraDisabledFeatures =
             "BackForwardCache,Translate,OptimizationHints,OptimizationGuideModelDownloading,SegmentationPlatform,MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion";
@@ -96,12 +97,14 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
             settings.CefCommandLineArgs["disable-features"] = extraDisabledFeatures;
         }
 
+        // NOTE: Cef.Initialize(settings) disposes the internal unmanaged settings pointer on completion,
+        // so never access `settings.*` properties after Cef.Initialize returns.
         _initialized = Cef.Initialize(settings);
         if (_initialized)
         {
             _rootCachePath = fullRoot;
             _diagnosticLogger?.Invoke(
-                $"CEF initialized (LowMemoryHost={IsLowMemoryMachine}, RendererLimit={settings.CefCommandLineArgs["renderer-process-limit"]}).");
+                $"CEF initialized (LowMemoryHost={IsLowMemoryMachine}, RendererLimit={rendererLimit}).");
         }
 
         return _initialized;

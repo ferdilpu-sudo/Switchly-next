@@ -12,9 +12,10 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        if (args.Length > 0
-            && Array.Exists(args, static arg => arg.StartsWith("--type=", StringComparison.Ordinal))
-            && CefBrowserRuntime.TryRunBrowserSubprocess(args, out var exitCode))
+        // IMPORTANT: Always invoke TryRunBrowserSubprocess (CefSharp.BrowserSubprocess.SelfHost.Main) even when args is empty.
+        // In self-contained .NET 10 builds, SelfHost.Main initializes CefSharp's C++/CLI CefSharp.Core.Runtime loader for the
+        // main process and immediately returns -1 when '--type=' is absent; skipping it leaves CefSettings._cefSettings null.
+        if (CefBrowserRuntime.TryRunBrowserSubprocess(args, out var exitCode))
         {
             return exitCode;
         }
