@@ -22,7 +22,7 @@ param(
 
     [Parameter(Mandatory = $false)]
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = "2.0.2.0"
+    [string]$Version = "2.0.3.0"
 )
 
 $ErrorActionPreference = "Stop"

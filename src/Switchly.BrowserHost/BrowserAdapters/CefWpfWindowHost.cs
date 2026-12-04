@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Windows;
 using CefSharp;
-using CefSharp.Wpf;
+using CefSharp.Wpf.HwndHost;
 using Switchly.Application.Browser;
 using Switchly.BrowserHost.CefBootstrap;
 using Switchly.BrowserHost.CefCallbacks;
@@ -9,15 +9,12 @@ using Switchly.Domain.Browser;
 
 namespace Switchly.BrowserHost.BrowserAdapters;
 
-/// <summary>WPF ChromiumWebBrowser tab host bound to a single isolated CefProfileContext.</summary>
+/// <summary>Native Win32 HwndHost ChromiumWebBrowser tab host bound to a single isolated CefProfileContext.</summary>
 internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
 {
     private const double ZoomStep = 0.5;
     private const double MinZoomLevel = -3.0;
     private const double MaxZoomLevel = 4.0;
-    private const int BackgroundTabFrameRate = 1;
-
-    private static readonly int ActiveTabFrameRate = CefBrowserRuntime.IsLowMemoryMachine ? 30 : 60;
 
     private readonly ChromiumWebBrowser _browser;
     private readonly ProfileLifeSpanHandler _lifeSpanHandler;
@@ -36,10 +33,6 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         _lifeSpanHandler = new ProfileLifeSpanHandler(url => NewTabRequested?.Invoke(url));
         _browser = new ChromiumWebBrowser(safeInitialUrl)
         {
-            BrowserSettings = new BrowserSettings
-            {
-                WindowlessFrameRate = ActiveTabFrameRate,
-            },
             RequestContext = profileContext.RequestContext,
             LifeSpanHandler = _lifeSpanHandler,
             DownloadHandler = new ProfileDownloadHandler(profileContext.ProfileId, evt => DownloadUpdated?.Invoke(evt)),
@@ -49,6 +42,8 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
                     $"CEF renderer terminated for profile {profileContext.ProfileId:D}: Status={status}, ErrorCode=0x{errorCode:X8}.")),
             KeyboardHandler = new ProfileKeyboardHandler(cmd => ShortcutPressed?.Invoke(cmd)),
             DisplayHandler = new ProfileDisplayHandler(
+                address => AddressChanged?.Invoke(address),
+                title => TitleChanged?.Invoke(title),
                 msg => StatusMessageChanged?.Invoke(msg),
                 isFullscreen => FullscreenModeChanged?.Invoke(isFullscreen)),
             MenuHandler = new ProfileContextMenuHandler(
@@ -65,8 +60,6 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
                 })),
         };
 
-        _browser.AddressChanged += OnBrowserAddressChanged;
-        _browser.TitleChanged += OnBrowserTitleChanged;
         _browser.LoadingStateChanged += OnBrowserLoadingStateChanged;
         _browser.IsBrowserInitializedChanged += OnBrowserInitializedChanged;
     }
@@ -81,18 +74,18 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         }
 
         _isSurfaceActive = isActive;
-        ApplyTargetFrameRate();
+        ApplySurfaceVisibilityState();
     }
 
-    private void OnBrowserInitializedChanged(object sender, DependencyPropertyChangedEventArgs e)
+    private void OnBrowserInitializedChanged(object? sender, EventArgs e)
     {
-        if (!_disposed && e.NewValue is true)
+        if (!_disposed && _browser.IsBrowserInitialized)
         {
-            ApplyTargetFrameRate();
+            ApplySurfaceVisibilityState();
         }
     }
 
-    private void ApplyTargetFrameRate()
+    private void ApplySurfaceVisibilityState()
     {
         try
         {
@@ -101,7 +94,11 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
                 var host = _browser.GetBrowserHost();
                 if (host is not null)
                 {
-                    host.WindowlessFrameRate = _isSurfaceActive ? ActiveTabFrameRate : BackgroundTabFrameRate;
+                    host.WasHidden(!_isSurfaceActive);
+                    if (_isSurfaceActive)
+                    {
+                        host.Invalidate(PaintElementType.View);
+                    }
                 }
             }
         }
@@ -346,18 +343,10 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         {
         }
 
-        _browser.AddressChanged -= OnBrowserAddressChanged;
-        _browser.TitleChanged -= OnBrowserTitleChanged;
         _browser.LoadingStateChanged -= OnBrowserLoadingStateChanged;
         _browser.IsBrowserInitializedChanged -= OnBrowserInitializedChanged;
         _browser.Dispose();
     }
-
-    private void OnBrowserAddressChanged(object sender, DependencyPropertyChangedEventArgs e)
-        => AddressChanged?.Invoke((e.NewValue as string) ?? string.Empty);
-
-    private void OnBrowserTitleChanged(object sender, DependencyPropertyChangedEventArgs e)
-        => TitleChanged?.Invoke((e.NewValue as string) ?? string.Empty);
 
     private void OnBrowserLoadingStateChanged(object? sender, LoadingStateChangedEventArgs e)
         => LoadingStateChanged?.Invoke(e.IsLoading);

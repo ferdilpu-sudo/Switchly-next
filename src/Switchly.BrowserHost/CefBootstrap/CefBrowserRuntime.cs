@@ -1,6 +1,6 @@
 using System.IO;
 using CefSharp;
-using CefSharp.Wpf;
+using CefSharp.Wpf.HwndHost;
 using Switchly.Application.Browser;
 using Switchly.BrowserHost.BrowserAdapters;
 

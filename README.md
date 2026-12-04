@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.2 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D20` complete; **151/151 desktop + 42/42 server tests PASS**; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; 8 GB RAM renderer stability hardening (`D20`) + CEF `156.0.30` proprietary-codec overlay verified on Google Flow; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.3 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D21` complete; **151/151 desktop + 42/42 server tests PASS**; native Win32 `CefSharp.Wpf.HwndHost` DirectComposition GPU rendering + non-destructive crash recovery (`D21`) + 8 GB RAM subprocess hardening (`D20`) + CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -16,7 +16,7 @@ Switchly Next is designed to reduce repeated logout/login when working with many
 |---|---|---|
 | Desktop UI | C# / WPF / MVVM | Windows desktop shell (`ADR-001`, Accepted) |
 | Runtime | .NET 10 LTS | Windows 11 primary; Windows 10 compatibility requires policy validation (`ADR-002`, Accepted) |
-| Embedded browser | `CefSharp.Wpf.NETCore 156.0.300` + CEF `156.0.30` (Chrome Runtime) | Validated in M-001 (`ADR-003`, `ADR-011`, Accepted); isolated strictly in `Switchly.BrowserHost` (D5) |
+| Embedded browser | `CefSharp.Wpf.HwndHost 156.0.300` + CEF `156.0.30` (Chrome Runtime, Win32 `HwndHost`) | Validated in M-001 / `D21` (`ADR-003`, `ADR-011`, Accepted); isolated strictly in `Switchly.BrowserHost` (D5) |
 | Metadata | Plain SQLite + EF Core `10.x` | Non-secret app metadata + AEAD-encrypted `VaultCredential` blobs (D6); no plaintext secrets (`ADR-004`, Accepted) |
 | Local security | Windows DPAPI (`CurrentUser`) + optional master password / Windows Hello + AES-256-GCM Vault | Encrypted password vault (`ENT-009`) & CSV import implemented per D6 (`ADR-005`) |
 | Portable backup | Manual chunked streaming AES-256-GCM with passphrase KDF | Cross-device restore excludes device-bound Chromium cookies (D2, D3, `ADR-006`) |
@@ -125,4 +125,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-**v2.0.2 (`2.0.2.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, incorporating 8 GB RAM renderer/OSR stability hardening (`D20`) and live `Switchly.Licensing.Api` (`https://api.switchly.site`) Creator plans (`D19`).
+**v2.0.3 (`2.0.3.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, upgrading the embedded engine surface to native Win32 `HwndHost` DirectComposition GPU rendering (`D21`) and work-preserving crash recovery alongside 8 GB RAM subprocess hardening (`D20`) and live `Switchly.Licensing.Api` (`https://api.switchly.site`) Creator plans (`D19`).

@@ -135,7 +135,7 @@
                             AutomationProperties.Name="Isi otomatis sandi">
                         <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconKey}"/>
                     </Button>
-                    <Button Style="{StaticResource IconButtonStyle}" Click="OnShowDownloadsClick" Margin="0,0,2,0"
+                    <Button x:Name="DownloadToolbarButton" Style="{StaticResource IconButtonStyle}" Click="OnShowDownloadsClick" Margin="0,0,2,0"
                             ToolTip="Unduhan profil ini"
                             AutomationProperties.Name="Unduhan">
                         <Grid>
@@ -274,256 +274,294 @@
             </DockPanel>
         </Border>
 
-        <!-- Browser Surface + Non-Blocking Overlays (Top Loading Bar + Initial Loading + Hover URL Bubble + Toast Pill) -->
+        <!-- Subtle 2px Indeterminate Loading Bar Strip (placed outside HwndHost airspace so native child HWND never clips it) -->
+        <Grid x:Name="LoadingProgressStrip" DockPanel.Dock="Top" Height="2" Background="Transparent" IsHitTestVisible="False">
+            <ProgressBar x:Name="LoadingProgressBar"
+                         Height="2"
+                         IsIndeterminate="True" IsHitTestVisible="False"
+                         Visibility="Collapsed"/>
+        </Grid>
+
+        <!-- Native Browser Surface + Non-Airspace-Clipped Popup Overlays -->
         <Grid>
             <ContentControl x:Name="BrowserContainer"/>
 
-            <!-- Subtle 2px Indeterminate Loading Bar Overlay (overlay prevents 2px vertical layout shift/viewport resize on SPA fetches) -->
-            <ProgressBar x:Name="LoadingProgressBar"
-                         VerticalAlignment="Top" Height="2"
-                         IsIndeterminate="True" IsHitTestVisible="False"
-                         Visibility="Collapsed"/>
-
-            <!-- Non-Blocking Initial Page Loading Indicator (prevents blank white screen feel while heavy sites like SeaArt load) -->
-            <Border x:Name="InitialLoadingOverlay"
-                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Background="{DynamicResource BgSurfaceElevatedBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="1" CornerRadius="20" Padding="16,9"
-                    IsHitTestVisible="False" Visibility="Collapsed">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.16"/>
-                </Border.Effect>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Path Data="{StaticResource IconSpinnerArc}"
-                          Stroke="{DynamicResource AccentBrush}"
-                          StrokeThickness="2.2"
-                          StrokeStartLineCap="Round"
-                          StrokeEndLineCap="Round"
-                          Stretch="Uniform"
-                          Width="15" Height="15"
-                          Margin="0,0,10,0"
-                          VerticalAlignment="Center"
-                          RenderTransformOrigin="0.5,0.5">
-                        <Path.RenderTransform>
-                            <RotateTransform Angle="0"/>
-                        </Path.RenderTransform>
-                        <Path.Triggers>
-                            <EventTrigger RoutedEvent="Loaded">
-                                <BeginStoryboard>
-                                    <Storyboard RepeatBehavior="Forever">
-                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                                                         From="0" To="360" Duration="0:0:0.85"/>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </EventTrigger>
-                        </Path.Triggers>
-                    </Path>
-                    <TextBlock Text="Memuat halaman..." FontSize="12.5" FontWeight="Medium"
-                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Border>
+            <!-- Non-Blocking Initial Page Loading Indicator -->
+            <Popup x:Name="InitialLoadingPopup"
+                   Placement="Center"
+                   PlacementTarget="{Binding ElementName=BrowserContainer}"
+                   AllowsTransparency="True"
+                   StaysOpen="True"
+                   Focusable="False">
+                <Border Margin="18"
+                        Background="{DynamicResource BgSurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1" CornerRadius="20" Padding="16,9"
+                        IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.16"/>
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Data="{StaticResource IconSpinnerArc}"
+                              Stroke="{DynamicResource AccentBrush}"
+                              StrokeThickness="2.2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              Stretch="Uniform"
+                              Width="15" Height="15"
+                              Margin="0,0,10,0"
+                              VerticalAlignment="Center"
+                              RenderTransformOrigin="0.5,0.5">
+                            <Path.RenderTransform>
+                                <RotateTransform Angle="0"/>
+                            </Path.RenderTransform>
+                            <Path.Triggers>
+                                <EventTrigger RoutedEvent="Loaded">
+                                    <BeginStoryboard>
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                             From="0" To="360" Duration="0:0:0.85"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </Path.Triggers>
+                        </Path>
+                        <TextBlock Text="Memuat halaman..." FontSize="12.5" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- Bottom-Left Chrome-Style Link Hover Status Bubble -->
-            <Border x:Name="HoverStatusBubble"
-                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                    Margin="8,0,8,6" MaxWidth="520"
-                    Background="{DynamicResource BgSurfaceElevatedBrush}"
-                    BorderBrush="{DynamicResource BorderStrongBrush}"
-                    BorderThickness="1" CornerRadius="6" Padding="9,4"
-                    IsHitTestVisible="False" Visibility="Collapsed">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Color="#000000" Opacity="0.14"/>
-                </Border.Effect>
-                <TextBlock x:Name="HoverStatusText" FontSize="11.5"
-                           Foreground="{DynamicResource TextSecondaryBrush}"
-                           TextTrimming="CharacterEllipsis"/>
-            </Border>
+            <Popup x:Name="HoverStatusPopup"
+                   Placement="Bottom"
+                   PlacementTarget="{Binding ElementName=BrowserContainer}"
+                   HorizontalOffset="8"
+                   VerticalOffset="-34"
+                   AllowsTransparency="True"
+                   StaysOpen="True"
+                   Focusable="False">
+                <Border MaxWidth="520"
+                        Margin="2,2,10,6"
+                        Background="{DynamicResource BgSurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1" CornerRadius="6" Padding="9,4"
+                        IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Color="#000000" Opacity="0.14"/>
+                    </Border.Effect>
+                    <TextBlock x:Name="HoverStatusText" FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis"/>
+                </Border>
+            </Popup>
 
             <!-- Top-Right Native-Browser Download Flyout Popover -->
-            <Border x:Name="DownloadFlyoutPanel"
-                    HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Margin="12,8,12,12" Width="370" MaxHeight="380"
-                    Background="{DynamicResource BgSurfaceElevatedBrush}"
-                    BorderBrush="{DynamicResource BorderStrongBrush}"
-                    BorderThickness="1" CornerRadius="11" Padding="14,12"
-                    Visibility="Collapsed">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.22"/>
-                </Border.Effect>
-                <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="26" Height="26" MinWidth="26"
-                                Click="OnCloseDownloadFlyoutClick" ToolTip="Tutup panel unduhan" AutomationProperties.Name="Tutup panel unduhan">
-                            <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconClose}" Width="11" Height="11"/>
+            <Popup x:Name="DownloadFlyoutPopup"
+                   Placement="Custom"
+                   PlacementTarget="{Binding ElementName=DownloadToolbarButton}"
+                   AllowsTransparency="True"
+                   StaysOpen="False"
+                   Closed="OnDownloadFlyoutPopupClosed"
+                   PreviewKeyDown="OnFlyoutPopupPreviewKeyDown">
+                <Border x:Name="DownloadFlyoutPanel"
+                        Margin="18,4,18,22"
+                        Width="370" MaxHeight="380"
+                        Background="{DynamicResource BgSurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1" CornerRadius="11" Padding="14,12">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.22"/>
+                    </Border.Effect>
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="26" Height="26" MinWidth="26"
+                                    Click="OnCloseDownloadFlyoutClick" ToolTip="Tutup panel unduhan" AutomationProperties.Name="Tutup panel unduhan">
+                                <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconClose}" Width="11" Height="11"/>
+                            </Button>
+                            <TextBlock Text="Unduhan Terbaru" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
+
+                        <Button DockPanel.Dock="Bottom" Style="{StaticResource GhostButtonStyle}"
+                                Foreground="{DynamicResource AccentBrush}" FontSize="12" FontWeight="SemiBold"
+                                Click="OnOpenFullDownloadsClick" Margin="0,8,0,0" Padding="8,6">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <TextBlock Text="Lihat semua riwayat unduhan" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconArrowRight}"
+                                      Stroke="{DynamicResource AccentBrush}" Width="13" Height="13"/>
+                            </StackPanel>
                         </Button>
-                        <TextBlock Text="Unduhan Terbaru" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260">
+                            <StackPanel>
+                                <TextBlock x:Name="DownloadFlyoutEmptyText"
+                                           Text="Belum ada unduhan pada profil ini."
+                                           Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                                           HorizontalAlignment="Center" Margin="0,18"/>
+
+                                <ItemsControl x:Name="DownloadFlyoutList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource BgSurfaceBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                            <Button Width="28" Height="28" MinWidth="28"
+                                                                    Click="OnFlyoutOpenFileClick" Tag="{Binding}"
+                                                                    ToolTip="Buka file" AutomationProperties.Name="Buka file">
+                                                                <Button.Style>
+                                                                    <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsCompleted}" Value="True">
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Button.Style>
+                                                                <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconExternalLink}" Width="13" Height="13"/>
+                                                            </Button>
+                                                            <Button Style="{StaticResource IconButtonStyle}" Width="28" Height="28" MinWidth="28"
+                                                                    Click="OnFlyoutShowInFolderClick" Tag="{Binding}"
+                                                                    ToolTip="Tampilkan di File Explorer" AutomationProperties.Name="Tampilkan di folder">
+                                                                <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconFolder}" Width="13" Height="13"/>
+                                                            </Button>
+                                                        </StackPanel>
+
+                                                        <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding StatusColor}"
+                                                                 VerticalAlignment="Center" Margin="0,0,9,0"/>
+
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding StatusSummary}" FontSize="11"
+                                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+
+                                                    <ProgressBar Height="4" Minimum="0" Maximum="100"
+                                                                 Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                                 IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
+                                                                 Margin="0,7,0,0">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsInProgress}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                    </ProgressBar>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
                     </DockPanel>
+                </Border>
+            </Popup>
 
-                    <Button DockPanel.Dock="Bottom" Style="{StaticResource GhostButtonStyle}"
-                            Foreground="{DynamicResource AccentBrush}" FontSize="12" FontWeight="SemiBold"
-                            Click="OnOpenFullDownloadsClick" Margin="0,8,0,0" Padding="8,6">
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock Text="Lihat semua riwayat unduhan" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconArrowRight}"
-                                  Stroke="{DynamicResource AccentBrush}" Width="13" Height="13"/>
-                        </StackPanel>
-                    </Button>
+            <!-- Top-Right Modern Anchored Autofill Popover -->
+            <Popup x:Name="AutofillFlyoutPopup"
+                   Placement="Custom"
+                   PlacementTarget="{Binding ElementName=AutofillToolbarButton}"
+                   AllowsTransparency="True"
+                   StaysOpen="False"
+                   Closed="OnAutofillFlyoutPopupClosed"
+                   PreviewKeyDown="OnFlyoutPopupPreviewKeyDown">
+                <Border x:Name="AutofillFlyoutPanel"
+                        Margin="18,4,18,22"
+                        Width="350" MaxHeight="360"
+                        Background="{DynamicResource BgSurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1" CornerRadius="11" Padding="14,12">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.22"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="26" Height="26" MinWidth="26"
+                                    Click="OnCloseAutofillFlyoutClick" ToolTip="Tutup panel sandi" AutomationProperties.Name="Tutup panel sandi">
+                                <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconClose}" Width="11" Height="11"/>
+                            </Button>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconKey}"
+                                      Stroke="{DynamicResource AccentBrush}" Width="15" Height="15" Margin="0,0,7,0"/>
+                                <TextBlock Text="Isi Otomatis Sandi" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DockPanel>
 
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="260">
-                        <StackPanel>
-                            <TextBlock x:Name="DownloadFlyoutEmptyText"
-                                       Text="Belum ada unduhan pada profil ini."
-                                       Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
-                                       HorizontalAlignment="Center" Margin="0,18"/>
+                        <TextBlock x:Name="AutofillSiteSubtitle" FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,10"/>
 
-                            <ItemsControl x:Name="DownloadFlyoutList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource BgSurfaceBrush}"
-                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                        <!-- Matching Credentials List -->
+                        <ItemsControl x:Name="AutofillMatchesList" Margin="0,0,0,8">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource GhostButtonStyle}"
+                                            Click="OnAutofillMatchItemClick" Tag="{Binding}"
+                                            HorizontalContentAlignment="Stretch" Padding="10,8" Margin="0,0,0,5"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Isi →" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                             <StackPanel>
-                                                <DockPanel>
-                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
-                                                        <Button Width="28" Height="28" MinWidth="28"
-                                                                Click="OnFlyoutOpenFileClick" Tag="{Binding}"
-                                                                ToolTip="Buka file" AutomationProperties.Name="Buka file">
-                                                            <Button.Style>
-                                                                <Style TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
-                                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsCompleted}" Value="True">
-                                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Button.Style>
-                                                            <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconExternalLink}" Width="13" Height="13"/>
-                                                        </Button>
-                                                        <Button Style="{StaticResource IconButtonStyle}" Width="28" Height="28" MinWidth="28"
-                                                                Click="OnFlyoutShowInFolderClick" Tag="{Binding}"
-                                                                ToolTip="Tampilkan di File Explorer" AutomationProperties.Name="Tampilkan di folder">
-                                                            <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconFolder}" Width="13" Height="13"/>
-                                                        </Button>
-                                                    </StackPanel>
-
-                                                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding StatusColor}"
-                                                             VerticalAlignment="Center" Margin="0,0,9,0"/>
-
-                                                    <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding FileName}" FontSize="12.5" FontWeight="SemiBold"
-                                                                   TextTrimming="CharacterEllipsis"/>
-                                                        <TextBlock Text="{Binding StatusSummary}" FontSize="11"
-                                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
-                                                    </StackPanel>
-                                                </DockPanel>
-
-                                                <ProgressBar Height="4" Minimum="0" Maximum="100"
-                                                             Value="{Binding ProgressPercent, Mode=OneWay}"
-                                                             IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
-                                                             Margin="0,7,0,0">
-                                                    <ProgressBar.Style>
-                                                        <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsInProgress}" Value="True">
-                                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </ProgressBar.Style>
-                                                </ProgressBar>
+                                                <TextBlock Text="{Binding Username}" FontSize="13" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding Origin}" FontSize="12"
+                                                           Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </ScrollViewer>
-                </DockPanel>
-            </Border>
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
-            <!-- Top-Right Modern Anchored Autofill Popover (replaces legacy Windows MessageBox — Heuristic #4) -->
-            <Border x:Name="AutofillFlyoutPanel"
-                    HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Margin="12,8,12,12" Width="350" MaxHeight="360"
-                    Background="{DynamicResource BgSurfaceElevatedBrush}"
-                    BorderBrush="{DynamicResource BorderStrongBrush}"
-                    BorderThickness="1" CornerRadius="11" Padding="14,12"
-                    Visibility="Collapsed">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Color="#000000" Opacity="0.22"/>
-                </Border.Effect>
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,8">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" Width="26" Height="26" MinWidth="26"
-                                Click="OnCloseAutofillFlyoutClick" ToolTip="Tutup panel sandi" AutomationProperties.Name="Tutup panel sandi">
-                            <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconClose}" Width="11" Height="11"/>
-                        </Button>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Style="{StaticResource VectorIconStyle}" Data="{StaticResource IconKey}"
-                                  Stroke="{DynamicResource AccentBrush}" Width="15" Height="15" Margin="0,0,7,0"/>
-                            <TextBlock Text="Isi Otomatis Sandi" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </DockPanel>
+                        <!-- Empty / Action State -->
+                        <TextBlock x:Name="AutofillEmptyHint"
+                                   Text="Belum ada sandi tersimpan untuk situs ini pada profil aktif."
+                                   FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap" Margin="0,0,0,10"/>
 
-                    <TextBlock x:Name="AutofillSiteSubtitle" FontSize="12"
-                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" Margin="0,0,0,10"/>
+                        <TextBlock x:Name="AutofillFeedbackText"
+                                   FontSize="12" Foreground="{DynamicResource WarningSoftTextBrush}"
+                                   TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,10"/>
 
-                    <!-- Matching Credentials List -->
-                    <ItemsControl x:Name="AutofillMatchesList" Margin="0,0,0,8">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Style="{StaticResource GhostButtonStyle}"
-                                        Click="OnAutofillMatchItemClick" Tag="{Binding}"
-                                        HorizontalContentAlignment="Stretch" Padding="10,8" Margin="0,0,0,5"
-                                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="Isi →" FontSize="12" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Username}" FontSize="13" FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Origin}" FontSize="12"
-                                                       Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-
-                    <!-- Empty / Action State -->
-                    <TextBlock x:Name="AutofillEmptyHint"
-                               Text="Belum ada sandi tersimpan untuk situs ini pada profil aktif."
-                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}"
-                               TextWrapping="Wrap" Margin="0,0,0,10"/>
-
-                    <TextBlock x:Name="AutofillFeedbackText"
-                               FontSize="12" Foreground="{DynamicResource WarningSoftTextBrush}"
-                               TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,10"/>
-
-                    <UniformGrid Columns="2">
-                        <Button Style="{StaticResource PrimaryButtonStyle}" Content="+ Tambah Sandi"
-                                Click="OnAutofillAddCredentialClick" Padding="10,7" FontSize="12" Margin="0,0,4,0"/>
-                        <Button Content="Impor CSV"
-                                Click="OnAutofillImportCsvClick" Padding="10,7" FontSize="12" Margin="4,0,0,0"/>
-                    </UniformGrid>
-                </StackPanel>
-            </Border>
+                        <UniformGrid Columns="2">
+                            <Button Style="{StaticResource PrimaryButtonStyle}" Content="+ Tambah Sandi"
+                                    Click="OnAutofillAddCredentialClick" Padding="10,7" FontSize="12" Margin="0,0,4,0"/>
+                            <Button Content="Impor CSV"
+                                    Click="OnAutofillImportCsvClick" Padding="10,7" FontSize="12" Margin="4,0,0,0"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <!-- Top-Right Non-Blocking Feedback Toast Pill -->
-            <Border x:Name="ToastBanner"
-                    HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Margin="0,10,14,0"
-                    Background="{DynamicResource BgSurfaceElevatedBrush}"
-                    BorderBrush="{DynamicResource AccentBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="12,7"
-                    IsHitTestVisible="False" Visibility="Collapsed">
-                <TextBlock x:Name="ToastText" FontSize="12" FontWeight="Medium"
-                           Foreground="{DynamicResource TextPrimaryBrush}"/>
-            </Border>
+            <Popup x:Name="ToastPopup"
+                   Placement="Custom"
+                   PlacementTarget="{Binding ElementName=BrowserContainer}"
+                   AllowsTransparency="True"
+                   StaysOpen="True"
+                   Focusable="False">
+                <Border Margin="10,0,14,10"
+                        Background="{DynamicResource BgSurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="12,7"
+                        IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="12" ShadowDepth="3" Direction="270" Color="#000000" Opacity="0.16"/>
+                    </Border.Effect>
+                    <TextBlock x:Name="ToastText" FontSize="12" FontWeight="Medium"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </Border>
+            </Popup>
         </Grid>
     </DockPanel>
 </UserControl>

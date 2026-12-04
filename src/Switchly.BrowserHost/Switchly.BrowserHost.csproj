@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CefSharp.Wpf.NETCore" />
+    <PackageReference Include="CefSharp.Wpf.HwndHost" />
   </ItemGroup>
 
   <ItemGroup>

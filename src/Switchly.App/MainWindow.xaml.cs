@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private BrowserWorkspaceView? _currentDockedWorkspace;
     private bool _isSidebarCollapsed;
     private bool _isVideoFullscreen;
+    private DateTimeOffset _switcherClosedUtc;
     private WindowStyle _savedWindowStyle = WindowStyle.SingleBorderWindow;
     private WindowState _savedWindowState = WindowState.Normal;
     private ResizeMode _savedResizeMode = ResizeMode.CanResize;
@@ -239,15 +240,32 @@ public partial class MainWindow : Window
 
     public void OpenProfileSwitcher()
     {
-        ProfileSwitcherOverlay.Visibility = Visibility.Visible;
+        if ((DateTimeOffset.UtcNow - _switcherClosedUtc).TotalMilliseconds < 250)
+        {
+            return;
+        }
+
+        ProfileSwitcherPopup.IsOpen = true;
         SwitcherSearchBox.Text = string.Empty;
         RefreshSwitcherResults();
-        SwitcherSearchBox.Focus();
+        Dispatcher.BeginInvoke(() => SwitcherSearchBox.Focus(), DispatcherPriority.Input);
     }
 
     private void CloseProfileSwitcher()
     {
-        ProfileSwitcherOverlay.Visibility = Visibility.Collapsed;
+        ProfileSwitcherPopup.IsOpen = false;
+    }
+
+    private void OnProfileSwitcherPopupClosed(object? sender, EventArgs e)
+        => _switcherClosedUtc = DateTimeOffset.UtcNow;
+
+    private void OnProfileSwitcherPopupPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CloseProfileSwitcher();
+            e.Handled = true;
+        }
     }
 
     private void RefreshSwitcherResults()
@@ -305,13 +323,16 @@ public partial class MainWindow : Window
     }
 
     private void OnOpenProfileSwitcherClick(object sender, RoutedEventArgs e)
-        => OpenProfileSwitcher();
-
-    private void OnProfileSwitcherBackdropMouseDown(object sender, MouseButtonEventArgs e)
-        => CloseProfileSwitcher();
-
-    private void OnProfileSwitcherCardMouseDown(object sender, MouseButtonEventArgs e)
-        => e.Handled = true;
+    {
+        if (ProfileSwitcherPopup.IsOpen)
+        {
+            CloseProfileSwitcher();
+        }
+        else
+        {
+            OpenProfileSwitcher();
+        }
+    }
 
     private void OnSwitcherSearchTextChanged(object sender, TextChangedEventArgs e)
         => RefreshSwitcherResults();
@@ -403,7 +424,7 @@ public partial class MainWindow : Window
 
     private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && ProfileSwitcherOverlay.Visibility == Visibility.Visible)
+        if (e.Key == Key.Escape && ProfileSwitcherPopup.IsOpen)
         {
             CloseProfileSwitcher();
             e.Handled = true;
@@ -415,7 +436,7 @@ public partial class MainWindow : Window
 
         if (ctrl && shift && e.Key == Key.K)
         {
-            if (ProfileSwitcherOverlay.Visibility == Visibility.Visible)
+            if (ProfileSwitcherPopup.IsOpen)
             {
                 CloseProfileSwitcher();
             }
@@ -671,7 +692,7 @@ public partial class MainWindow : Window
             SidebarColumn.Width = new GridLength(0);
             TopProfileStripBar.Visibility = Visibility.Collapsed;
             FooterStatusBar.Visibility = Visibility.Collapsed;
-            ProfileSwitcherOverlay.Visibility = Visibility.Collapsed;
+            ProfileSwitcherPopup.IsOpen = false;
 
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;

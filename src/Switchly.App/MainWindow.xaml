@@ -8,7 +8,7 @@
         MinHeight="580" MinWidth="920"
         WindowStartupLocation="CenterScreen"
         PreviewKeyDown="OnWindowPreviewKeyDown">
-    <Grid>
+    <Grid x:Name="MainRootGrid">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="SidebarColumn" Width="268"/>
             <ColumnDefinition Width="*"/>
@@ -1299,15 +1299,18 @@
             </Grid>
         </DockPanel>
 
-        <!-- Profile Switcher / Command Palette Overlay (Ctrl+Shift+K, D14) -->
-        <Grid x:Name="ProfileSwitcherOverlay" Grid.ColumnSpan="2"
-              Background="#66000000" Visibility="Collapsed"
-              MouseDown="OnProfileSwitcherBackdropMouseDown">
-            <Border MaxWidth="540" MinWidth="420" MaxHeight="480" VerticalAlignment="Top" Margin="24,48,24,24"
+        <!-- Profile Switcher / Command Palette Popup (Ctrl+Shift+K, D14 — uses Popup so native HwndHost never clips it) -->
+        <Popup x:Name="ProfileSwitcherPopup"
+               Placement="Center"
+               PlacementTarget="{Binding ElementName=MainRootGrid}"
+               AllowsTransparency="True"
+               StaysOpen="False"
+               Closed="OnProfileSwitcherPopupClosed"
+               PreviewKeyDown="OnProfileSwitcherPopupPreviewKeyDown">
+            <Border Width="520" MaxHeight="480" Margin="20"
                     Background="{DynamicResource BgSurfaceElevatedBrush}"
                     BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1"
-                    CornerRadius="12" Padding="0"
-                    MouseDown="OnProfileSwitcherCardMouseDown">
+                    CornerRadius="12" Padding="0">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="24" ShadowDepth="8" Direction="270" Color="#000000" Opacity="0.28"/>
                 </Border.Effect>
@@ -1415,6 +1418,6 @@
                     </ListBox>
                 </DockPanel>
             </Border>
-        </Grid>
+        </Popup>
     </Grid>
 </Window>

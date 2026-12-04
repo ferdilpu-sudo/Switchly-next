@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -30,10 +31,14 @@ public partial class BrowserWorkspaceView : UserControl
     private readonly ObservableCollection<BrowserTabItemViewModel> _tabs = [];
     private readonly ObservableCollection<DownloadItemViewModel> _recentDownloads = [];
     private readonly Stack<string> _recentlyClosedUrls = new();
-    private static readonly TimeSpan AutoRecoveryCooldown = TimeSpan.FromSeconds(30);
 
     private readonly DispatcherTimer _toastTimer;
     private BrowserTabItemViewModel? _activeTab;
+    private Window? _ownerWindow;
+    private DateTimeOffset _downloadPopupClosedUtc;
+    private DateTimeOffset _autofillPopupClosedUtc;
+    private string? _hoverStatusMessage;
+    private bool _isToastVisible;
     private bool _isWorkspaceVisible = true;
     private bool _isFullscreen;
     private bool _disposed;
@@ -82,10 +87,161 @@ public partial class BrowserWorkspaceView : UserControl
         _toastTimer.Tick += (_, _) =>
         {
             _toastTimer.Stop();
-            ToastBanner.Visibility = Visibility.Collapsed;
+            _isToastVisible = false;
+            ToastPopup.IsOpen = false;
         };
 
+        DownloadFlyoutPopup.CustomPopupPlacementCallback = PlaceRightAlignedFlyout;
+        AutofillFlyoutPopup.CustomPopupPlacementCallback = PlaceRightAlignedFlyout;
+        ToastPopup.CustomPopupPlacementCallback = PlaceTopRightInBrowserContainer;
+
+        Loaded += OnWorkspaceLoaded;
+        Unloaded += OnWorkspaceUnloaded;
+        IsVisibleChanged += (_, _) => SyncPopupVisibility();
+
         AttachTab(initialHost, initialUrl);
+    }
+
+    private void OnWorkspaceLoaded(object sender, RoutedEventArgs e)
+    {
+        AttachOwnerWindow(Window.GetWindow(this));
+        SyncPopupVisibility();
+    }
+
+    private void OnWorkspaceUnloaded(object sender, RoutedEventArgs e)
+    {
+        AttachOwnerWindow(null);
+        CloseAllPopups();
+    }
+
+    private void AttachOwnerWindow(Window? window)
+    {
+        if (ReferenceEquals(_ownerWindow, window))
+        {
+            return;
+        }
+
+        if (_ownerWindow is not null)
+        {
+            _ownerWindow.Activated -= OnOwnerWindowActivated;
+            _ownerWindow.Deactivated -= OnOwnerWindowDeactivated;
+            _ownerWindow.LocationChanged -= OnOwnerWindowMovedOrResized;
+            _ownerWindow.SizeChanged -= OnOwnerWindowSizeChanged;
+            _ownerWindow.StateChanged -= OnOwnerWindowStateChanged;
+        }
+
+        _ownerWindow = window;
+
+        if (_ownerWindow is not null)
+        {
+            _ownerWindow.Activated += OnOwnerWindowActivated;
+            _ownerWindow.Deactivated += OnOwnerWindowDeactivated;
+            _ownerWindow.LocationChanged += OnOwnerWindowMovedOrResized;
+            _ownerWindow.SizeChanged += OnOwnerWindowSizeChanged;
+            _ownerWindow.StateChanged += OnOwnerWindowStateChanged;
+        }
+    }
+
+    private void OnOwnerWindowActivated(object? sender, EventArgs e)
+        => SyncPopupVisibility();
+
+    private void OnOwnerWindowDeactivated(object? sender, EventArgs e)
+        => CloseAllPopups();
+
+    private void OnOwnerWindowMovedOrResized(object? sender, EventArgs e)
+    {
+        DownloadFlyoutPopup.IsOpen = false;
+        AutofillFlyoutPopup.IsOpen = false;
+        NudgeNonFocusedPopups();
+    }
+
+    private void OnOwnerWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        DownloadFlyoutPopup.IsOpen = false;
+        AutofillFlyoutPopup.IsOpen = false;
+        NudgeNonFocusedPopups();
+    }
+
+    private void OnOwnerWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (_ownerWindow?.WindowState == WindowState.Minimized)
+        {
+            CloseAllPopups();
+        }
+        else
+        {
+            NudgeNonFocusedPopups();
+        }
+    }
+
+    private void NudgeNonFocusedPopups()
+    {
+        NudgePopup(InitialLoadingPopup);
+        NudgePopup(HoverStatusPopup);
+        NudgePopup(ToastPopup);
+    }
+
+    private static void NudgePopup(Popup popup)
+    {
+        if (!popup.IsOpen)
+        {
+            return;
+        }
+
+        var originalOffset = popup.HorizontalOffset;
+        popup.HorizontalOffset = originalOffset + 0.1;
+        popup.HorizontalOffset = originalOffset;
+    }
+
+    private void CloseAllPopups()
+    {
+        InitialLoadingPopup.IsOpen = false;
+        HoverStatusPopup.IsOpen = false;
+        DownloadFlyoutPopup.IsOpen = false;
+        AutofillFlyoutPopup.IsOpen = false;
+        ToastPopup.IsOpen = false;
+    }
+
+    private bool CanShowOverlayPopups
+        => !_disposed
+        && _isWorkspaceVisible
+        && IsVisible
+        && !_isFullscreen
+        && (_ownerWindow is null || (_ownerWindow.IsActive && _ownerWindow.WindowState != WindowState.Minimized));
+
+    private void SyncPopupVisibility()
+    {
+        if (!CanShowOverlayPopups)
+        {
+            CloseAllPopups();
+            return;
+        }
+
+        UpdateNavigationButtons();
+
+        HoverStatusPopup.IsOpen = !string.IsNullOrWhiteSpace(_hoverStatusMessage);
+        if (_isToastVisible)
+        {
+            ToastPopup.IsOpen = true;
+        }
+    }
+
+    private CustomPopupPlacement[] PlaceRightAlignedFlyout(Size popupSize, Size targetSize, Point offset)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var shadowMarginX = 18.0 * dpi.DpiScaleX;
+        var gapY = 2.0 * dpi.DpiScaleY;
+        var x = targetSize.Width - popupSize.Width + shadowMarginX;
+        var y = targetSize.Height + gapY;
+        return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Horizontal)];
+    }
+
+    private CustomPopupPlacement[] PlaceTopRightInBrowserContainer(Size popupSize, Size targetSize, Point offset)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var topOffset = 8.0 * dpi.DpiScaleY;
+        var x = Math.Max(0, targetSize.Width - popupSize.Width);
+        return [new CustomPopupPlacement(new Point(x, topOffset), PopupPrimaryAxis.Horizontal)];
     }
 
     public Guid ProfileId => _profile.ProfileId;
@@ -117,11 +273,7 @@ public partial class BrowserWorkspaceView : UserControl
             tab.Host.SetSurfaceActive(isVisible && tab == _activeTab);
         }
 
-        if (isVisible && _activeTab is { PendingAutoRestoreOnActivate: true } active)
-        {
-            active.PendingAutoRestoreOnActivate = false;
-            RecoverOrReloadTab(active);
-        }
+        SyncPopupVisibility();
     }
 
     public IReadOnlyList<TabSnapshotInput> CaptureOpenTabs()
@@ -180,6 +332,10 @@ public partial class BrowserWorkspaceView : UserControl
         }
 
         _toastTimer.Stop();
+        _isToastVisible = false;
+        _hoverStatusMessage = null;
+        CloseAllPopups();
+        AttachOwnerWindow(null);
         _disposed = true;
         foreach (var tab in _tabs.ToList())
         {
@@ -241,39 +397,14 @@ public partial class BrowserWorkspaceView : UserControl
             }
         });
         host.DownloadUpdated += evt => _ = HandleDownloadUpdateAsync(evt);
-        host.RendererCrashed += reason => Dispatcher.BeginInvoke(async () =>
+        host.RendererCrashed += reason => Dispatcher.BeginInvoke(() =>
         {
             if (_disposed || !_tabs.Contains(tab))
             {
                 return;
             }
 
-            var hasRecoverableUrl = !string.IsNullOrWhiteSpace(tab.Address)
-                && !string.Equals(tab.Address, "about:blank", StringComparison.OrdinalIgnoreCase);
-
-            // Background tab / hidden workspace evicted under memory pressure: defer reload seamlessly until activated
-            // (matches Chromium Memory Saver behavior without showing a red error banner).
-            if ((_activeTab != tab || !_isWorkspaceVisible) && hasRecoverableUrl)
-            {
-                tab.PendingAutoRestoreOnActivate = true;
-                return;
-            }
-
-            // Visible active tab: attempt 1 automatic recovery with a 30s anti-loop cooldown before showing red banner.
-            var now = DateTimeOffset.UtcNow;
-            if (hasRecoverableUrl && now - tab.LastAutoRecoveryUtc >= AutoRecoveryCooldown)
-            {
-                tab.LastAutoRecoveryUtc = now;
-                ShowToast("Memori padat — memulihkan tab secara otomatis...");
-                await Task.Delay(350);
-                if (!_disposed && _tabs.Contains(tab))
-                {
-                    RecoverOrReloadTab(tab);
-                }
-
-                return;
-            }
-
+            // Never auto-reload a tab on crash (preserves in-progress prompts/work and follows native browser Aw, Snap! recovery).
             tab.HasCrashed = true;
             tab.CrashReason = reason;
             if (_activeTab == tab)
@@ -297,12 +428,14 @@ public partial class BrowserWorkspaceView : UserControl
 
             if (string.IsNullOrWhiteSpace(message))
             {
-                HoverStatusBubble.Visibility = Visibility.Collapsed;
+                _hoverStatusMessage = null;
+                HoverStatusPopup.IsOpen = false;
             }
             else
             {
+                _hoverStatusMessage = message;
                 HoverStatusText.Text = message;
-                HoverStatusBubble.Visibility = Visibility.Visible;
+                HoverStatusPopup.IsOpen = CanShowOverlayPopups;
             }
         });
         host.ZoomPercentChanged += percent => Dispatcher.BeginInvoke(() =>
@@ -341,12 +474,16 @@ public partial class BrowserWorkspaceView : UserControl
         ProfileColorStripe.Visibility = chromeVisibility;
         TabStripBar.Visibility = chromeVisibility;
         NavigationToolbarBar.Visibility = chromeVisibility;
+        LoadingProgressStrip.Visibility = chromeVisibility;
         if (isFullscreen)
         {
             FindBar.Visibility = Visibility.Collapsed;
-            HoverStatusBubble.Visibility = Visibility.Collapsed;
-            DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
-            AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+            _hoverStatusMessage = null;
+            CloseAllPopups();
+        }
+        else
+        {
+            SyncPopupVisibility();
         }
 
         FullscreenModeChanged?.Invoke(isFullscreen);
@@ -414,15 +551,10 @@ public partial class BrowserWorkspaceView : UserControl
         BrowserContainer.Content = selected.Host.Control;
         AddressBox.Text = selected.Address;
         UpdateSecurityIcon(selected.Address);
-        HoverStatusBubble.Visibility = Visibility.Collapsed;
-        DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
-        AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
-
-        if (_isWorkspaceVisible && selected.PendingAutoRestoreOnActivate)
-        {
-            selected.PendingAutoRestoreOnActivate = false;
-            RecoverOrReloadTab(selected);
-        }
+        _hoverStatusMessage = null;
+        HoverStatusPopup.IsOpen = false;
+        DownloadFlyoutPopup.IsOpen = false;
+        AutofillFlyoutPopup.IsOpen = false;
 
         SyncCrashBanner();
         ActiveTitleChanged?.Invoke($"{selected.Title} — {_profile.Name} | Switchly");
@@ -524,7 +656,13 @@ public partial class BrowserWorkspaceView : UserControl
     private void ShowToast(string message)
     {
         ToastText.Text = message;
-        ToastBanner.Visibility = Visibility.Visible;
+        _isToastVisible = true;
+        ToastPopup.IsOpen = CanShowOverlayPopups;
+        if (ToastPopup.IsOpen)
+        {
+            NudgePopup(ToastPopup);
+        }
+
         _toastTimer.Stop();
         _toastTimer.Start();
     }
@@ -581,7 +719,7 @@ public partial class BrowserWorkspaceView : UserControl
             (string.IsNullOrWhiteSpace(_activeTab?.Title) ||
              string.Equals(_activeTab?.Title, "Tab Baru", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(_activeTab?.Title, "about:blank", StringComparison.OrdinalIgnoreCase));
-        InitialLoadingOverlay.Visibility = isInitialBlankLoad ? Visibility.Visible : Visibility.Collapsed;
+        InitialLoadingPopup.IsOpen = CanShowOverlayPopups && isInitialBlankLoad;
         var iconKey = isLoading ? "IconClose" : "IconRefresh";
         if (System.Windows.Application.Current?.TryFindResource(iconKey) is Geometry geometry)
         {
@@ -934,22 +1072,31 @@ public partial class BrowserWorkspaceView : UserControl
 
     private async void OnShowDownloadsClick(object sender, RoutedEventArgs e)
     {
-        if (DownloadFlyoutPanel.Visibility == Visibility.Visible)
+        if (DownloadFlyoutPopup.IsOpen)
         {
-            DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
+            DownloadFlyoutPopup.IsOpen = false;
             return;
         }
 
+        if ((DateTimeOffset.UtcNow - _downloadPopupClosedUtc).TotalMilliseconds < 250)
+        {
+            return;
+        }
+
+        AutofillFlyoutPopup.IsOpen = false;
         await LoadRecentDownloadsAsync();
-        DownloadFlyoutPanel.Visibility = Visibility.Visible;
+        DownloadFlyoutPopup.IsOpen = true;
     }
 
     private void OnCloseDownloadFlyoutClick(object sender, RoutedEventArgs e)
-        => DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
+        => DownloadFlyoutPopup.IsOpen = false;
+
+    private void OnDownloadFlyoutPopupClosed(object? sender, EventArgs e)
+        => _downloadPopupClosedUtc = DateTimeOffset.UtcNow;
 
     private void OnOpenFullDownloadsClick(object sender, RoutedEventArgs e)
     {
-        DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
+        DownloadFlyoutPopup.IsOpen = false;
         OpenLibraryDialog(ProfileLibraryTab.Downloads);
     }
 
@@ -1012,13 +1159,18 @@ public partial class BrowserWorkspaceView : UserControl
 
     private async void OnAutofillPasswordClick(object sender, RoutedEventArgs e)
     {
-        if (AutofillFlyoutPanel.Visibility == Visibility.Visible)
+        if (AutofillFlyoutPopup.IsOpen)
         {
-            AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+            AutofillFlyoutPopup.IsOpen = false;
             return;
         }
 
-        DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
+        if ((DateTimeOffset.UtcNow - _autofillPopupClosedUtc).TotalMilliseconds < 250)
+        {
+            return;
+        }
+
+        DownloadFlyoutPopup.IsOpen = false;
         AutofillFeedbackText.Visibility = Visibility.Collapsed;
 
         var currentUrl = _activeTab?.Address;
@@ -1041,7 +1193,7 @@ public partial class BrowserWorkspaceView : UserControl
             AutofillEmptyHint.Text = string.IsNullOrEmpty(hostLabel)
                 ? $"Buka halaman login terlebih dahulu, atau kelola sandi untuk profil '{_profile.Name}'."
                 : $"Belum ada sandi tersimpan untuk {hostLabel} pada profil '{_profile.Name}'.";
-            AutofillFlyoutPanel.Visibility = Visibility.Visible;
+            AutofillFlyoutPopup.IsOpen = true;
         }
         catch (Exception ex)
         {
@@ -1049,7 +1201,7 @@ public partial class BrowserWorkspaceView : UserControl
             AutofillEmptyHint.Visibility = Visibility.Collapsed;
             AutofillFeedbackText.Text = $"Gagal membaca Password Vault: {ex.Message}";
             AutofillFeedbackText.Visibility = Visibility.Visible;
-            AutofillFlyoutPanel.Visibility = Visibility.Visible;
+            AutofillFlyoutPopup.IsOpen = true;
         }
     }
 
@@ -1065,7 +1217,7 @@ public partial class BrowserWorkspaceView : UserControl
             var filled = await _activeTab.Host.FillLoginFormAsync(selected.Username, selected.Password, selected.Origin);
             if (filled)
             {
-                AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+                AutofillFlyoutPopup.IsOpen = false;
                 ShowToast($"Sandi {selected.Username} berhasil diisikan");
             }
             else
@@ -1083,7 +1235,7 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnAutofillAddCredentialClick(object sender, RoutedEventArgs e)
     {
-        AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+        AutofillFlyoutPopup.IsOpen = false;
         string? prefillOrigin = null;
         if (!string.IsNullOrWhiteSpace(_activeTab?.Address) &&
             Uri.TryCreate(_activeTab.Address, UriKind.Absolute, out var uri) &&
@@ -1104,7 +1256,7 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnAutofillImportCsvClick(object sender, RoutedEventArgs e)
     {
-        AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+        AutofillFlyoutPopup.IsOpen = false;
         var dlg = new SecurityAndBackupDialog(
             initialTabIndex: 2,
             initialProfileId: _profile.ProfileId)
@@ -1115,7 +1267,19 @@ public partial class BrowserWorkspaceView : UserControl
     }
 
     private void OnCloseAutofillFlyoutClick(object sender, RoutedEventArgs e)
-        => AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+        => AutofillFlyoutPopup.IsOpen = false;
+
+    private void OnAutofillFlyoutPopupClosed(object? sender, EventArgs e)
+        => _autofillPopupClosedUtc = DateTimeOffset.UtcNow;
+
+    private void OnFlyoutPopupPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && sender is Popup popup)
+        {
+            popup.IsOpen = false;
+            e.Handled = true;
+        }
+    }
 
     private async Task HandleDownloadUpdateAsync(DownloadUpdateEvent evt)
     {
@@ -1232,15 +1396,15 @@ public partial class BrowserWorkspaceView : UserControl
                 e.Handled = true;
                 return;
             }
-            if (AutofillFlyoutPanel.Visibility == Visibility.Visible)
+            if (AutofillFlyoutPopup.IsOpen)
             {
-                AutofillFlyoutPanel.Visibility = Visibility.Collapsed;
+                AutofillFlyoutPopup.IsOpen = false;
                 e.Handled = true;
                 return;
             }
-            if (DownloadFlyoutPanel.Visibility == Visibility.Visible)
+            if (DownloadFlyoutPopup.IsOpen)
             {
-                DownloadFlyoutPanel.Visibility = Visibility.Collapsed;
+                DownloadFlyoutPopup.IsOpen = false;
                 e.Handled = true;
                 return;
             }
