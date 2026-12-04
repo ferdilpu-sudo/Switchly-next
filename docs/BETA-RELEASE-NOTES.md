@@ -1,13 +1,14 @@
-# Catatan Rilis — Switchly 2.0.4
+# Catatan Rilis — Switchly 2.0.5
 
 **Tanggal:** 2026-12-04  
-**Kanal:** Rilis Publik v2.0.4 (Rendering native Win32 `HwndHost` berakselerasi GPU setara browser native, isolasi heap per tab, diagnostik `cef-fatal.log` + snapshot memori saat crash, serta perlindungan pekerjaan aktif tanpa auto-refresh)  
+**Kanal:** Rilis Publik v2.0.5 (Perbaikan kompatibilitas manifest Windows 10/11 untuk akselerasi GPU DirectComposition, buka banyak tab layaknya browser native, perlindungan pekerjaan aktif tanpa auto-refresh, dan privasi log `ADR-007`)  
 **OS Resmi:** Windows 11 x64
 
-## Pembaruan Utama v2.0.3–v2.0.4
+## Pembaruan Utama v2.0.5
 
-- **Rendering Browser Native Berakselerasi GPU (`CefSharp.Wpf.HwndHost`):** Menggantikan mode *off-screen rendering* (OSR) dengan jendela anak Win32 *native* + *swapchain* GPU DirectComposition seperti Chrome/Edge, mengurangi salinan frame memori GPU→CPU dan menjaga kelancaran saat membuat video atau media berat (mis. Google Flow, SeaArt).
-- **Anti Auto-Refresh Mendadak & Diagnostik Crash Akurat:** Tab aktif tidak pernah me-refresh otomatis saat renderer berhenti, memisahkan heap renderer antar-tab situs yang sama (melepas `process-per-site`), dan mencatat `cef-fatal.log` (khusus error `FATAL`, tanpa URL browsing penuh) + `OS_MEM`/`APP_MEM` saat crash untuk mendeteksi penyebab pasti `0xFFFF7003`.
+- **Perbaikan Akar Masalah Crash GPU & Tambah Tab (`app.manifest` `<supportedOS>`):** Menambahkan deklarasi kompatibilitas Windows 10/11 pada manifest aplikasi agar Windows tidak memblokir jendela D3D *DirectComposition* milik Chromium GPU process (`ui/gl/child_window_win.cc`), menghilangkan *GPU ContextLost* yang memicu renderer tab crash (`0xFFFF7003`) saat membuka tab baru atau situs berat.
+- **Kebebasan Membuka Banyak Tab Layaknya Browser Native:** Melepas batasan buatan `renderer-process-limit=6` sehingga Chromium dapat mengisolasi heap tiap tab secara proporsional sesuai kapasitas RAM, sambil tetap menidurkan rendering tab latar belakang lewat `WasHidden`.
+- **Rendering `CefSharp.Wpf.HwndHost`, Anti Auto-Refresh, & Privasi Log:** Permukaan browser Win32 native berakselerasi GPU, tidak pernah memuat ulang tab aktif secara otomatis saat crash, dan menonaktifkan log URL mentah `VERBOSE1` pada build Release.
 
 ## Fitur Utama
 

@@ -14,13 +14,11 @@ namespace Switchly.BrowserHost.CefBootstrap;
 public sealed class CefBrowserRuntime : IBrowserRuntime
 {
     private const long LowMemoryThresholdBytes = 10L * 1024 * 1024 * 1024; // <= 10 GB physical RAM (includes 8 GB laptops)
-    private const long MaxFatalLogBytes = 256 * 1024;
 
     internal static readonly bool IsLowMemoryMachine = DetectLowMemoryMachine();
 
     private readonly Action<string>? _diagnosticLogger;
     private string? _rootCachePath;
-    private string? _cefFatalLogPath;
     private bool _initialized;
 
     public CefBrowserRuntime(Action<string>? diagnosticLogger = null)
@@ -53,10 +51,7 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         var resolvedLogDir = string.IsNullOrWhiteSpace(logDirectory) ? fullRoot : Path.GetFullPath(logDirectory);
         Directory.CreateDirectory(resolvedLogDir);
 
-        CleanupLegacyVerboseCefLog(resolvedLogDir);
-        var fatalLogPath = Path.Combine(resolvedLogDir, "cef-fatal.log");
-        RotateOversizedFatalLog(fatalLogPath);
-        _cefFatalLogPath = fatalLogPath;
+        CleanupLegacyCefLogs(resolvedLogDir);
 
         var baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var processPath = Environment.ProcessPath;
@@ -74,9 +69,9 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
             LogFile = Path.Combine(resolvedLogDir, "cef-runtime.log"),
             LogSeverity = LogSeverity.Error,
 #else
-            // Log strictly FATAL aborts (V8 OOM / CHECK / crash reasons) without VERBOSE1 URL dumps (ADR-007 privacy).
-            LogFile = fatalLogPath,
-            LogSeverity = LogSeverity.Fatal,
+            // Disable raw CEF file logging in Release builds because Chrome Runtime emits VERBOSE1 URL
+            // dumps whenever a LogFile is open (ADR-007 privacy and disk I/O performance).
+            LogSeverity = LogSeverity.Disable,
 #endif
         };
 
@@ -85,14 +80,11 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         // Never ship do-not-de-elevate in Release builds (rules.md §5).
         settings.CefCommandLineArgs["do-not-de-elevate"] = "1";
 #else
-        settings.CefCommandLineArgs["log-severity"] = "fatal";
+        settings.CefCommandLineArgs["log-severity"] = "disable";
 #endif
 
-        // Cap runaway renderer subprocess bursts on 8 GB Windows machines while allowing independent tabs on the same
-        // site to hold separate V8/PartitionAlloc heaps rather than forcing process-per-site consolidation.
-        var rendererLimit = IsLowMemoryMachine ? "6" : "12";
-        settings.CefCommandLineArgs["renderer-process-limit"] = rendererLimit;
-
+        // Do not clamp renderer-process-limit on multi-tab workloads: Chrome/Edge size renderer process limits
+        // dynamically based on system RAM and throttle background tabs via WasHidden(!isActive).
         const string extraDisabledFeatures =
             "BackForwardCache,Translate,OptimizationHints,OptimizationGuideModelDownloading,SegmentationPlatform,MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion";
         if (settings.CefCommandLineArgs.TryGetValue("disable-features", out var existingDisabled)
@@ -112,7 +104,7 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         {
             _rootCachePath = fullRoot;
             _diagnosticLogger?.Invoke(
-                $"CEF initialized (LowMemoryHost={IsLowMemoryMachine}, RendererLimit={rendererLimit}).");
+                $"CEF initialized (LowMemoryHost={IsLowMemoryMachine}, NativeHwndHost=True).");
         }
 
         return _initialized;
@@ -146,7 +138,7 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
             throw new ArgumentException("Profile context must be created by CefBrowserRuntime.", nameof(profileContext));
         }
 
-        return new CefWpfWindowHost(cefContext, initialUrl, _cefFatalLogPath, _diagnosticLogger);
+        return new CefWpfWindowHost(cefContext, initialUrl, fatalLogPath: null, _diagnosticLogger);
     }
 
     internal static (string Summary, string? FatalLine) CaptureCrashDiagnostics(string? fatalLogPath, string? errorMessage)
@@ -283,18 +275,22 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         return clean.Length > 300 ? clean[..300] : clean;
     }
 
-    private static void RotateOversizedFatalLog(string fatalLogPath)
+    private static void CleanupLegacyCefLogs(string logDir)
     {
-        try
+        foreach (var fileName in new[] { "cef-runtime.log", "cef-fatal.log" })
         {
-            var fi = new FileInfo(fatalLogPath);
-            if (fi.Exists && fi.Length > MaxFatalLogBytes)
+            try
             {
-                fi.Delete();
+                var path = Path.Combine(logDir, fileName);
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
             }
-        }
-        catch
-        {
+            catch
+            {
+                // Best-effort cleanup if file is not locked.
+            }
         }
     }
 
@@ -326,22 +322,6 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         catch
         {
             return false;
-        }
-    }
-
-    private static void CleanupLegacyVerboseCefLog(string logDir)
-    {
-        try
-        {
-            var legacyLog = Path.Combine(logDir, "cef-runtime.log");
-            if (File.Exists(legacyLog))
-            {
-                File.Delete(legacyLog);
-            }
-        }
-        catch
-        {
-            // Best-effort cleanup if file is not locked.
         }
     }
 }

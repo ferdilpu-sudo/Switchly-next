@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.4 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D21` complete; **151/151 desktop + 42/42 server tests PASS**; native Win32 `CefSharp.Wpf.HwndHost` DirectComposition GPU rendering + non-destructive crash recovery & crash-time `OS_MEM`/`CEF_FATAL` diagnostics (`D21`) + 8 GB RAM subprocess hardening (`D20`) + CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.5 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D22` complete; **151/151 desktop + 42/42 server tests PASS**; Windows 10/11 `<supportedOS>` DirectComposition GPU manifest fix + native multi-tab renderer scaling (`D22`), native Win32 `CefSharp.Wpf.HwndHost` GPU rendering & non-destructive crash recovery (`D21`), and CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active with 7-Day Trial, Rp 20k/mo, Rp 150k/yr & Rp 350k Permanent single-Windows plans; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -125,4 +125,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-**v2.0.4 (`2.0.4.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, adding independent per-tab V8/renderer heaps (`process-per-site` removed) and bounded `cef-fatal.log` + crash-time memory diagnostics (`D21`) on top of native Win32 `HwndHost` DirectComposition GPU rendering, 8 GB RAM subprocess hardening (`D20`), and live `Switchly.Licensing.Api` (`https://api.switchly.site`) Creator plans (`D19`).
+**v2.0.5 (`2.0.5.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, fixing the Windows 10/11 `<supportedOS>` manifest entry required for Chromium's DirectComposition GPU `Intermediate D3D Window` (`0` GPU crashes across multi-tab workloads) and removing the `6`-renderer cap for native Chrome-like multi-tab isolation (`D22`), alongside `HwndHost` rendering (`D21`), crash-time `OS_MEM` diagnostics, and live `Switchly.Licensing.Api` (`https://api.switchly.site`) Creator plans (`D19`).
