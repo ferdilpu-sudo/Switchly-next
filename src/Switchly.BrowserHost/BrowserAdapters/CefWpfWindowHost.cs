@@ -22,7 +22,11 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
     private bool _isSurfaceActive = true;
     private bool _disposed;
 
-    public CefWpfWindowHost(CefProfileContext profileContext, string initialUrl, Action<string>? diagnosticLogger = null)
+    public CefWpfWindowHost(
+        CefProfileContext profileContext,
+        string initialUrl,
+        string? fatalLogPath = null,
+        Action<string>? diagnosticLogger = null)
     {
         ArgumentNullException.ThrowIfNull(profileContext);
 
@@ -38,8 +42,13 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
             DownloadHandler = new ProfileDownloadHandler(profileContext.ProfileId, evt => DownloadUpdated?.Invoke(evt)),
             RequestHandler = new ProfileRequestHandler(
                 reason => RendererCrashed?.Invoke(reason),
-                (status, errorCode) => diagnosticLogger?.Invoke(
-                    $"CEF renderer terminated for profile {profileContext.ProfileId:D}: Status={status}, ErrorCode=0x{errorCode:X8}.")),
+                (status, errorCode, errorMessage) =>
+                {
+                    var (summary, fatalLine) = CefBrowserRuntime.CaptureCrashDiagnostics(fatalLogPath, errorMessage);
+                    diagnosticLogger?.Invoke(
+                        $"CEF renderer terminated for profile {profileContext.ProfileId:D}: Status={status}, ErrorCode=0x{errorCode:X8}. {summary}");
+                    return fatalLine;
+                }),
             KeyboardHandler = new ProfileKeyboardHandler(cmd => ShortcutPressed?.Invoke(cmd)),
             DisplayHandler = new ProfileDisplayHandler(
                 address => AddressChanged?.Invoke(address),

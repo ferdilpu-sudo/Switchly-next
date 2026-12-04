@@ -11,11 +11,11 @@ namespace Switchly.BrowserHost.CefCallbacks;
 internal sealed class ProfileRequestHandler : RequestHandler
 {
     private readonly Action<string> _onRendererCrashed;
-    private readonly Action<CefTerminationStatus, int>? _onDiagnosticLog;
+    private readonly Func<CefTerminationStatus, int, string?, string?>? _onDiagnosticLog;
 
     public ProfileRequestHandler(
         Action<string> onRendererCrashed,
-        Action<CefTerminationStatus, int>? onDiagnosticLog = null)
+        Func<CefTerminationStatus, int, string?, string?>? onDiagnosticLog = null)
     {
         _onRendererCrashed = onRendererCrashed ?? throw new ArgumentNullException(nameof(onRendererCrashed));
         _onDiagnosticLog = onDiagnosticLog;
@@ -58,14 +58,23 @@ internal sealed class ProfileRequestHandler : RequestHandler
         int errorCode,
         string errorMessage)
     {
-        _onDiagnosticLog?.Invoke(status, errorCode);
+        var fatalHint = _onDiagnosticLog?.Invoke(status, errorCode, errorMessage);
+
+        var isHeapOrAllocOom =
+            (!string.IsNullOrWhiteSpace(fatalHint) &&
+             (fatalHint.Contains("out of memory", StringComparison.OrdinalIgnoreCase) ||
+              fatalHint.Contains("heap limit", StringComparison.OrdinalIgnoreCase) ||
+              fatalHint.Contains("Allocation failed", StringComparison.OrdinalIgnoreCase))) ||
+            (!string.IsNullOrWhiteSpace(errorMessage) &&
+             errorMessage.Contains("out of memory", StringComparison.OrdinalIgnoreCase));
 
         var reason = status switch
         {
             CefTerminationStatus.OutOfMemory => "Tab kehabisan memori sistem (Out of Memory).",
             CefTerminationStatus.ProcessWasKilled => "Proses tab dihentikan oleh sistem karena beban memori.",
-            CefTerminationStatus.ProcessCrashed => "Proses renderer berhenti tiba-tiba (crash).",
-            _ => "Proses renderer berhenti merespons.",
+            CefTerminationStatus.ProcessCrashed when isHeapOrAllocOom => "Tab kehabisan batas memori per-proses (V8/PartitionAlloc OOM).",
+            CefTerminationStatus.ProcessCrashed => $"Proses renderer berhenti tiba-tiba (crash 0x{errorCode:X8}).",
+            _ => $"Proses renderer berhenti merespons (0x{errorCode:X8}).",
         };
 
         _onRendererCrashed(reason);

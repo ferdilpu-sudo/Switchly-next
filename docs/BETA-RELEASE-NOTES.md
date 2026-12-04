@@ -1,13 +1,13 @@
-# Catatan Rilis — Switchly 2.0.3
+# Catatan Rilis — Switchly 2.0.4
 
 **Tanggal:** 2026-12-04  
-**Kanal:** Rilis Publik v2.0.3 (Rendering native Win32 `HwndHost` berakselerasi GPU setara browser native, perlindungan pekerjaan aktif tanpa auto-refresh saat memori padat, serta Free hingga 5 profil tanpa login + Trial Creator 7 Hari Gratis + Switchly Creator mulai Rp 20.000/bln via Midtrans)  
+**Kanal:** Rilis Publik v2.0.4 (Rendering native Win32 `HwndHost` berakselerasi GPU setara browser native, isolasi heap per tab, diagnostik `cef-fatal.log` + snapshot memori saat crash, serta perlindungan pekerjaan aktif tanpa auto-refresh)  
 **OS Resmi:** Windows 11 x64
 
-## Pembaruan Utama v2.0.3
+## Pembaruan Utama v2.0.3–v2.0.4
 
 - **Rendering Browser Native Berakselerasi GPU (`CefSharp.Wpf.HwndHost`):** Menggantikan mode *off-screen rendering* (OSR) dengan jendela anak Win32 *native* + *swapchain* GPU DirectComposition seperti Chrome/Edge, mengurangi salinan frame memori GPU→CPU dan menjaga kelancaran saat membuat video atau media berat (mis. Google Flow, SeaArt).
-- **Anti Auto-Refresh Mendadak:** Ketika tab aktif mengalami gangguan proses renderer akibat beban memori sistem tinggi, Switchly tidak lagi melakukan muat ulang otomatis yang berisiko menghapus prompt/pekerjaan, melainkan menampilkan spanduk pemulihan (`Muat Ulang Tab`) agar pengguna memegang kendali penuh.
+- **Anti Auto-Refresh Mendadak & Diagnostik Crash Akurat:** Tab aktif tidak pernah me-refresh otomatis saat renderer berhenti, memisahkan heap renderer antar-tab situs yang sama (melepas `process-per-site`), dan mencatat `cef-fatal.log` (khusus error `FATAL`, tanpa URL browsing penuh) + `OS_MEM`/`APP_MEM` saat crash untuk mendeteksi penyebab pasti `0xFFFF7003`.
 
 ## Fitur Utama
 
