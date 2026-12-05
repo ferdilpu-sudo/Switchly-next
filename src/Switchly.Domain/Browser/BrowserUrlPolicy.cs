@@ -65,6 +65,28 @@ public static class BrowserUrlPolicy
             || string.Equals(uri.Scheme, "data", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Allows standard web and sandboxed subframe navigations (http, https, blob, data, about:blank, about:srcdoc)
+    /// while blocking dangerous local/internal schemes (file:, chrome:, devtools:, OS protocol handlers).
+    /// </summary>
+    public static bool IsAllowedSubframeUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        var trimmed = url.Trim();
+        if (string.Equals(trimmed, BlankUrl, StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("about:blank#", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "about:srcdoc", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IsAllowedDownloadUrl(trimmed);
+    }
+
     private static readonly HashSet<string> BlockedNonWebSchemes = new(StringComparer.OrdinalIgnoreCase)
     {
         "file", "javascript", "vbscript", "data", "blob",

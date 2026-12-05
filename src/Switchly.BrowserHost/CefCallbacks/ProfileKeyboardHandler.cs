@@ -12,12 +12,14 @@ internal sealed class ProfileKeyboardHandler : IKeyboardHandler
     private const int VkTab = 0x09;
     private const int Vk0 = 0x30;
     private const int VkF = 0x46;
+    private const int VkI = 0x49;
     private const int VkK = 0x4B;
     private const int VkL = 0x4C;
     private const int VkR = 0x52;
     private const int VkT = 0x54;
     private const int VkW = 0x57;
     private const int VkF5 = 0x74;
+    private const int VkF12 = 0x7B;
     private const int VkAdd = 0x6B;
     private const int VkSubtract = 0x6D;
     private const int VkOemPlus = 0xBB;
@@ -55,9 +57,23 @@ internal sealed class ProfileKeyboardHandler : IKeyboardHandler
             return true;
         }
 
+        if (!ctrl && !shift && !alt && windowsKeyCode == VkF12)
+        {
+            isKeyboardShortcut = true;
+            browser.ShowDevTools();
+            return true;
+        }
+
         if (!ctrl || alt)
         {
             return false;
+        }
+
+        if (shift && windowsKeyCode == VkI)
+        {
+            isKeyboardShortcut = true;
+            browser.ShowDevTools();
+            return true;
         }
 
         BrowserShortcutCommand? command = windowsKeyCode switch

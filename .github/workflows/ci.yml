@@ -34,4 +34,4 @@ jobs:
         run: dotnet test Switchly.sln -c Release --no-build
 
       - name: Build & Test License API Server
-        run: dotnet test server/Switchly.LicenseApi.Tests/Switchly.LicenseApi.Tests.csproj -c Release
+        run: dotnet test server/Switchly.Licensing.Api.Tests/Switchly.Licensing.Api.Tests.csproj -c Release

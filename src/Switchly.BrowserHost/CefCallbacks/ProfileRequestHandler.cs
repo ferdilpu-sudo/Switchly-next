@@ -45,10 +45,7 @@ internal sealed class ProfileRequestHandler : RequestHandler
         }
 
         // Subframe: allow http/https, about:blank/about:srcdoc, blob:, and data: media/frames; block file:, chrome:, devtools:, OS schemes.
-        var isAllowedSubframe = BrowserUrlPolicy.IsAllowedDownloadUrl(url)
-            || string.Equals(url, "about:srcdoc", StringComparison.OrdinalIgnoreCase);
-
-        return !isAllowedSubframe;
+        return !BrowserUrlPolicy.IsAllowedSubframeUrl(url);
     }
 
     protected override void OnRenderProcessTerminated(

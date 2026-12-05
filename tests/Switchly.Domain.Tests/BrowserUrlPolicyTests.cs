@@ -79,4 +79,18 @@ public sealed class BrowserUrlPolicyTests
     {
         Assert.Equal(expected, BrowserUrlPolicy.IsAllowedDownloadUrl(url));
     }
+
+    [Theory]
+    [InlineData("about:blank", true)]
+    [InlineData("about:blank#blocked", true)]
+    [InlineData("about:srcdoc", true)]
+    [InlineData("https://accounts.google.com/o/oauth2/iframe", true)]
+    [InlineData("blob:https://flow.google/1234", true)]
+    [InlineData("data:text/html,ok", true)]
+    [InlineData("file:///C:/secret.txt", false)]
+    [InlineData("chrome://settings", false)]
+    public void IsAllowedSubframeUrl_AllowsBlankAndSrcdocWhileBlockingLocalSchemes(string url, bool expected)
+    {
+        Assert.Equal(expected, BrowserUrlPolicy.IsAllowedSubframeUrl(url));
+    }
 }
