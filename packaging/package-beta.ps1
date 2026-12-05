@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "2.0.5",
+    [string]$Version = "2.0.6",
     [switch]$SelfContained
 )
 
@@ -52,6 +52,8 @@ foreach ($rel in $requiredFiles) {
         throw "Aset runtime wajib tidak ditemukan pada output publish: $rel"
     }
 }
+
+& (Join-Path $PSScriptRoot "Set-CefStackReserve.ps1") -ExePath (Join-Path $publishDir "Switchly.App.exe")
 
 # Bundle legal notices and release notes
 $noticesPath = Join-Path $repoRoot "THIRD-PARTY-NOTICES.md"

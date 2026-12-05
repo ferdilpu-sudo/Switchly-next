@@ -1,14 +1,14 @@
-# Catatan Rilis — Switchly 2.0.5
+# Catatan Rilis — Switchly 2.0.6
 
-**Tanggal:** 2026-12-04  
-**Kanal:** Rilis Publik v2.0.5 (Perbaikan kompatibilitas manifest Windows 10/11 untuk akselerasi GPU DirectComposition, buka banyak tab layaknya browser native, perlindungan pekerjaan aktif tanpa auto-refresh, dan privasi log `ADR-007`)  
+**Tanggal:** 2026-12-05  
+**Kanal:** Rilis Publik v2.0.6 (Perbaikan *stack reserve* 8 MB untuk proses *SelfHost* CEF/V8, oklusi native Windows untuk penghematan tab latar belakang, isolasi crash popup OAuth, dan pembersihan urutan tutup tab)  
 **OS Resmi:** Windows 11 x64
 
-## Pembaruan Utama v2.0.5
+## Pembaruan Utama v2.0.6
 
-- **Perbaikan Akar Masalah Crash GPU & Tambah Tab (`app.manifest` `<supportedOS>`):** Menambahkan deklarasi kompatibilitas Windows 10/11 pada manifest aplikasi agar Windows tidak memblokir jendela D3D *DirectComposition* milik Chromium GPU process (`ui/gl/child_window_win.cc`), menghilangkan *GPU ContextLost* yang memicu renderer tab crash (`0xFFFF7003`) saat membuka tab baru atau situs berat.
-- **Kebebasan Membuka Banyak Tab Layaknya Browser Native:** Melepas batasan buatan `renderer-process-limit=6` sehingga Chromium dapat mengisolasi heap tiap tab secara proporsional sesuai kapasitas RAM, sambil tetap menidurkan rendering tab latar belakang lewat `WasHidden`.
-- **Rendering `CefSharp.Wpf.HwndHost`, Anti Auto-Refresh, & Privasi Log:** Permukaan browser Win32 native berakselerasi GPU, tidak pernah memuat ulang tab aktif secara otomatis saat crash, dan menonaktifkan log URL mentah `VERBOSE1` pada build Release.
+- **Stack Proses Tab 8 MB (`0x800000`, `Set-CefStackReserve.ps1`):** `Switchly.App.exe` kini disetel ke *stack reserve* `8 MB` (sebelumnya bawaan .NET `1,5 MB`), menyamai `CefSharp.BrowserSubprocess.exe` dan Chrome agar situs berat (Google Flow, SeaArt, Claude, ChatGPT) tidak terkena *stack overflow* (`0xC00000FD` -> `0xFFFF7003`).
+- **Penghematan Tab Latar Belakang Native (`ShowWindow` + `CalculateNativeWinOcclusion`):** Tab `HwndHost` yang tidak aktif kini disembunyikan secara native lewat Win32 `ShowWindow(SW_HIDE)` dan pengawasan oklusi native Chromium diaktifkan kembali sehingga `document.visibilityState` berubah ke `hidden` dan timer/compositor tab belakang berhenti menguras CPU/RAM tanpa membuang pekerjaan pengguna.
+- **Perbaikan Siklus Hidup Popup & Tutup Tab:** Crash pada popup OAuth (`IsPopup`) tidak lagi memunculkan banner crash di tab induk, serta `CloseTab` / `DisposeAllTabs` melepas kontrol `HwndHost` dari `BrowserContainer` sebelum men-dispose host.
 
 ## Fitur Utama
 

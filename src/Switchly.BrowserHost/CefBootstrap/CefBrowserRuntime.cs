@@ -83,10 +83,10 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         settings.CefCommandLineArgs["log-severity"] = "disable";
 #endif
 
-        // Do not clamp renderer-process-limit on multi-tab workloads: Chrome/Edge size renderer process limits
-        // dynamically based on system RAM and throttle background tabs via WasHidden(!isActive).
+        // Do not clamp renderer-process-limit and keep CalculateNativeWinOcclusion enabled (default in Chrome/Edge)
+        // so background hidden HwndHost tabs freeze animations/timers and release compositor resources natively.
         const string extraDisabledFeatures =
-            "BackForwardCache,Translate,OptimizationHints,OptimizationGuideModelDownloading,SegmentationPlatform,MediaRouter,DialMediaRouteProvider,CalculateNativeWinOcclusion";
+            "BackForwardCache,Translate,OptimizationHints,OptimizationGuideModelDownloading,SegmentationPlatform,MediaRouter,DialMediaRouteProvider";
         if (settings.CefCommandLineArgs.TryGetValue("disable-features", out var existingDisabled)
             && !string.IsNullOrWhiteSpace(existingDisabled))
         {

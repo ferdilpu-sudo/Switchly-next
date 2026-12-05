@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using CefSharp;
@@ -15,6 +16,8 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
     private const double ZoomStep = 0.5;
     private const double MinZoomLevel = -3.0;
     private const double MaxZoomLevel = 4.0;
+    private const int SwHide = 0;
+    private const int SwShowNa = 8;
 
     private readonly ChromiumWebBrowser _browser;
     private readonly ProfileLifeSpanHandler _lifeSpanHandler;
@@ -103,7 +106,12 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
                 var host = _browser.GetBrowserHost();
                 if (host is not null)
                 {
-                    host.WasHidden(!_isSurfaceActive);
+                    var hwnd = host.GetWindowHandle();
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        ShowWindow(hwnd, _isSurfaceActive ? SwShowNa : SwHide);
+                    }
+
                     if (_isSurfaceActive)
                     {
                         host.Invalidate(PaintElementType.View);
@@ -115,6 +123,10 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         {
         }
     }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     public bool CanGoBack => _browser.CanGoBack;
 

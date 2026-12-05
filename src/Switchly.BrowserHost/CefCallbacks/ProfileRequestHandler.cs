@@ -60,6 +60,12 @@ internal sealed class ProfileRequestHandler : RequestHandler
     {
         var fatalHint = _onDiagnosticLog?.Invoke(status, errorCode, errorMessage);
 
+        // OAuth / secondary popups share the parent RequestHandler; never show a crash banner on the healthy parent tab.
+        if (browser is { IsPopup: true })
+        {
+            return;
+        }
+
         var isHeapOrAllocOom =
             (!string.IsNullOrWhiteSpace(fatalHint) &&
              (fatalHint.Contains("out of memory", StringComparison.OrdinalIgnoreCase) ||

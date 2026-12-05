@@ -22,7 +22,7 @@ param(
 
     [Parameter(Mandatory = $false)]
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = "2.0.5.0"
+    [string]$Version = "2.0.6.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -74,6 +74,8 @@ foreach ($rel in $requiredCefFiles) {
         throw "Required runtime asset missing in MSIX stage directory: $rel"
     }
 }
+
+& (Join-Path $PSScriptRoot "Set-CefStackReserve.ps1") -ExePath (Join-Path $stageDir "Switchly.App.exe")
 
 # Include required third-party notices & privacy notice inside package
 Copy-Item (Join-Path $repoRoot "THIRD-PARTY-NOTICES.md") $stageDir -Force

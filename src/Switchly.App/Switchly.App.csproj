@@ -12,9 +12,9 @@
     <RootNamespace>Switchly.App</RootNamespace>
     <AssemblyName>Switchly.App</AssemblyName>
     <Product>Switchly</Product>
-    <Version>2.0.5</Version>
-    <AssemblyVersion>2.0.5.0</AssemblyVersion>
-    <FileVersion>2.0.5.0</FileVersion>
+    <Version>2.0.6</Version>
+    <AssemblyVersion>2.0.6.0</AssemblyVersion>
+    <FileVersion>2.0.6.0</FileVersion>
     <Description>Switchly — Multi-account Windows desktop browser workspace</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\switchly.ico</ApplicationIcon>
@@ -73,6 +73,16 @@
           OverwriteReadOnlyFiles="true"
           SkipUnchangedFiles="true" />
     <Message Importance="High" Text="[Switchly] Applied proprietary-codec CEF overlay to $(PublishDir)" />
+  </Target>
+
+  <!-- Critical for SelfHost 64-bit CEF/V8 renderers (CefSharp Wiki / CEF /STACK:0x800000):
+       ensure Switchly.App.exe reserves an 8 MB native thread stack (default .NET apphost is 1.5 MB). -->
+  <Target Name="SetCefStackReserveOnBuild" AfterTargets="ApplyProprietaryCefOverlayOnBuild;Build">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\packaging\Set-CefStackReserve.ps1&quot; -ExePath &quot;$(OutDir)$(TargetName).exe&quot;" />
+  </Target>
+
+  <Target Name="SetCefStackReserveOnPublish" AfterTargets="ApplyProprietaryCefOverlayOnPublish;Publish">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\packaging\Set-CefStackReserve.ps1&quot; -ExePath &quot;$([MSBuild]::EnsureTrailingSlash('$(PublishDir)'))$(TargetName).exe&quot;" />
   </Target>
 
 </Project>

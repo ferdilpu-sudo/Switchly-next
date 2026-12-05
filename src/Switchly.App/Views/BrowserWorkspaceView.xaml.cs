@@ -336,6 +336,8 @@ public partial class BrowserWorkspaceView : UserControl
         _hoverStatusMessage = null;
         CloseAllPopups();
         AttachOwnerWindow(null);
+        BrowserContainer.Content = null;
+        _activeTab = null;
         _disposed = true;
         foreach (var tab in _tabs.ToList())
         {
@@ -343,7 +345,6 @@ public partial class BrowserWorkspaceView : UserControl
         }
 
         _tabs.Clear();
-        BrowserContainer.Content = null;
     }
 
     private void AttachTab(IWpfBrowserWindowHost host, string initialUrl)
@@ -514,6 +515,16 @@ public partial class BrowserWorkspaceView : UserControl
         if (!string.IsNullOrWhiteSpace(tab.Address) && !string.Equals(tab.Address, "about:blank", StringComparison.OrdinalIgnoreCase))
         {
             _recentlyClosedUrls.Push(tab.Address);
+        }
+
+        if (ReferenceEquals(BrowserContainer.Content, tab.Host.Control))
+        {
+            BrowserContainer.Content = null;
+        }
+
+        if (ReferenceEquals(_activeTab, tab))
+        {
+            _activeTab = null;
         }
 
         _tabs.RemoveAt(index);
