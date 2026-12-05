@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -19,7 +20,15 @@ public sealed class DatabaseHealthCheck
     {
         try
         {
-            _db.Database.Migrate();
+            ClearStaleSqliteMigrationLock();
+
+            // Only invoke EF Core Migrate() when pending migrations actually exist so normal startups
+            // do not needlessly acquire __EFMigrationsLock on SQLite.
+            if (_db.Database.GetPendingMigrations().Any())
+            {
+                _db.Database.Migrate();
+            }
+
             var count = _db.Profiles.Count();
             _logger.LogInformation("Database health check OK. Profiles={Count}", count);
             return true;
@@ -28,6 +37,50 @@ public sealed class DatabaseHealthCheck
         {
             _logger.LogError(ex, "Database health check failed.");
             return false;
+        }
+    }
+
+    private void ClearStaleSqliteMigrationLock()
+    {
+        if (!_db.Database.IsSqlite())
+        {
+            return;
+        }
+
+        // SingleInstanceMutexGuard guarantees only one Switchly instance owns the local DB at startup;
+        // any pre-existing row in __EFMigrationsLock is orphaned from a terminated previous run and would
+        // otherwise cause EF Core 10 SqliteHistoryRepository.AcquireDatabaseLock() to spin indefinitely.
+        var connection = _db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose)
+        {
+            connection.Open();
+        }
+
+        try
+        {
+            using var existsCmd = connection.CreateCommand();
+            existsCmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '__EFMigrationsLock';";
+            var tableExists = Convert.ToInt64(existsCmd.ExecuteScalar() ?? 0L) > 0;
+            if (!tableExists)
+            {
+                return;
+            }
+
+            using var deleteCmd = connection.CreateCommand();
+            deleteCmd.CommandText = "DELETE FROM \"__EFMigrationsLock\";";
+            var cleared = deleteCmd.ExecuteNonQuery();
+            if (cleared > 0)
+            {
+                _logger.LogWarning("Cleared {Count} orphaned EF Core migration lock row(s) from previous termination.", cleared);
+            }
+        }
+        finally
+        {
+            if (shouldClose)
+            {
+                connection.Close();
+            }
         }
     }
 }

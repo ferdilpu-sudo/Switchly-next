@@ -1,13 +1,14 @@
-# Catatan Rilis — Switchly 2.0.6
+# Catatan Rilis — Switchly 2.0.7
 
 **Tanggal:** 2026-12-05  
-**Kanal:** Rilis Publik v2.0.6 (Perbaikan *stack reserve* 8 MB untuk proses *SelfHost* CEF/V8, oklusi native Windows untuk penghematan tab latar belakang, isolasi crash popup OAuth, dan pembersihan urutan tutup tab)  
+**Kanal:** Rilis Publik v2.0.7 (Pemulihan otomatis lock migrasi SQLite `__EFMigrationsLock`, visibilitas HWND asinkron, *stack reserve* 8 MB untuk proses *SelfHost* CEF/V8, isolasi crash popup OAuth, dan pembersihan urutan tutup tab)  
 **OS Resmi:** Windows 11 x64
 
-## Pembaruan Utama v2.0.6
+## Pembaruan Utama v2.0.7
 
-- **Stack Proses Tab 8 MB (`0x800000`, `Set-CefStackReserve.ps1`):** `Switchly.App.exe` kini disetel ke *stack reserve* `8 MB` (sebelumnya bawaan .NET `1,5 MB`), menyamai `CefSharp.BrowserSubprocess.exe` dan Chrome agar situs berat (Google Flow, SeaArt, Claude, ChatGPT) tidak terkena *stack overflow* (`0xC00000FD` -> `0xFFFF7003`).
-- **Penghematan Tab Latar Belakang Native (`ShowWindow` + `CalculateNativeWinOcclusion`):** Tab `HwndHost` yang tidak aktif kini disembunyikan secara native lewat Win32 `ShowWindow(SW_HIDE)` dan pengawasan oklusi native Chromium diaktifkan kembali sehingga `document.visibilityState` berubah ke `hidden` dan timer/compositor tab belakang berhenti menguras CPU/RAM tanpa membuang pekerjaan pengguna.
+- **Perbaikan Startup *Not Responding* (`DatabaseHealthCheck` & `ShowWindowAsync`):** Switchly kini otomatis membersihkan baris kunci `__EFMigrationsLock` yang tertinggal bila proses sebelumnya berhenti paksa dan hanya menjalankan migrasi bila ada migrasi tertunda, serta memakai Win32 `ShowWindowAsync` untuk mencegah *deadlock* lintas-thread WPF/CEF.
+- **Stack Proses Tab 8 MB (`0x800000`, `Set-CefStackReserve.ps1`):** `Switchly.App.exe` disetel ke *stack reserve* `8 MB` (sebelumnya bawaan .NET `1,5 MB`), menyamai `CefSharp.BrowserSubprocess.exe` dan Chrome agar situs berat (Google Flow, SeaArt, Claude, ChatGPT) tidak terkena *stack overflow* (`0xC00000FD` -> `0xFFFF7003`).
+- **Oklusi & Visibilitas Tab Latar Belakang (`ShowWindowAsync` + `CalculateNativeWinOcclusion`):** Tab `HwndHost` yang tidak aktif disembunyikan lewat Win32 `ShowWindowAsync(SW_HIDE)` dan pengawasan oklusi native Chromium diaktifkan kembali tanpa membuang pekerjaan pengguna yang sedang berjalan.
 - **Perbaikan Siklus Hidup Popup & Tutup Tab:** Crash pada popup OAuth (`IsPopup`) tidak lagi memunculkan banner crash di tab induk, serta `CloseTab` / `DisposeAllTabs` melepas kontrol `HwndHost` dari `BrowserContainer` sebelum men-dispose host.
 
 ## Fitur Utama

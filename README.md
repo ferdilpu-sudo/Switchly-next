@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.6 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D23` complete; **151/151 desktop + 42/42 server tests PASS**; `8 MB` (`0x800000`) PE stack reserve for CEF `SelfHost` renderers + native Win32 `ShowWindow` occlusion for background `HwndHost` tabs (`D23`), Windows 10/11 `<supportedOS>` DirectComposition GPU manifest fix + native multi-tab scaling (`D22`), `CefSharp.Wpf.HwndHost` + non-destructive crash recovery (`D21`), and CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.7 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D24` complete; **152/152 desktop + 42/42 server tests PASS**; EF Core 10 orphaned `__EFMigrationsLock` startup-hang recovery + non-blocking `ShowWindowAsync` (`D24`), `8 MB` (`0x800000`) PE stack reserve for CEF `SelfHost` renderers + Win32 `ShowWindowAsync` / `CalculateNativeWinOcclusion` (`D23`), Windows 10/11 `<supportedOS>` DirectComposition GPU manifest fix + native multi-tab scaling (`D22`), `CefSharp.Wpf.HwndHost` + non-destructive crash recovery (`D21`), and CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -125,4 +125,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-**v2.0.6 (`2.0.6.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, enforcing CEF's required `8 MB` (`0x800000`) native thread stack on `Switchly.App.exe` for `SelfHost` renderers, restoring native Chromium window occlusion (`ShowWindow` + `CalculateNativeWinOcclusion`) for background `HwndHost` tabs, and guarding popup/dispose lifecycles (`D23`) alongside `D21`–`D22`.
+**v2.0.7 (`2.0.7.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, recovering cleanly from orphaned SQLite `__EFMigrationsLock` rows on startup and switching child `HwndHost` visibility to asynchronous `ShowWindowAsync` (`D24`), alongside the `8 MB` (`0x800000`) native thread stack for `SelfHost` renderers (`D23`) and `D21`–`D22`.

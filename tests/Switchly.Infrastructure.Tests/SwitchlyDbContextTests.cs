@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Switchly.Domain.Groups;
 using Switchly.Domain.Profiles;
 using Switchly.Infrastructure.Persistence;
@@ -101,6 +102,43 @@ public class SwitchlyDbContextTests
         }
         finally
         {
+            db.Database.EnsureDeleted();
+        }
+    }
+
+    [Fact]
+    public void DatabaseHealthCheck_ClearsOrphanedMigrationLock_And_DoesNotHang()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"switchly-locktest-{Guid.NewGuid():N}.db");
+        var options = new DbContextOptionsBuilder<SwitchlyDbContext>()
+            .UseSqlite($"Data Source={path}")
+            .Options;
+
+        using var db = new SwitchlyDbContext(options);
+        try
+        {
+            var healthCheck = new DatabaseHealthCheck(db, NullLogger<DatabaseHealthCheck>.Instance);
+            Assert.True(healthCheck.Check());
+
+            // Simulate an ungraceful termination leaving an orphaned EF Core 10 __EFMigrationsLock row.
+            db.Database.ExecuteSqlRaw(
+                "INSERT INTO \"__EFMigrationsLock\" (\"Id\", \"Timestamp\") VALUES (1, '2026-12-05 05:24:04.8471478+00:00');");
+
+            Assert.True(healthCheck.Check());
+
+            var conn = db.Database.GetDbConnection();
+            conn.Open();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM \"__EFMigrationsLock\";";
+                var remaining = Convert.ToInt64(cmd.ExecuteScalar() ?? 0L);
+                Assert.Equal(0L, remaining);
+            }
+            conn.Close();
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             db.Database.EnsureDeleted();
         }
     }

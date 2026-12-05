@@ -109,7 +109,7 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
                     var hwnd = host.GetWindowHandle();
                     if (hwnd != IntPtr.Zero)
                     {
-                        ShowWindow(hwnd, _isSurfaceActive ? SwShowNa : SwHide);
+                        ShowWindowAsync(hwnd, _isSurfaceActive ? SwShowNa : SwHide);
                     }
 
                     if (_isSurfaceActive)
@@ -126,7 +126,7 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
 
     public bool CanGoBack => _browser.CanGoBack;
 

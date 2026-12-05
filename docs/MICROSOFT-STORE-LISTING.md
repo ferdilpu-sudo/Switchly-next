@@ -1,7 +1,7 @@
 # Microsoft Store Listing & Submission Guide — Switchly (`9PH5FF24TKZR`)
 
 **Website:** https://www.switchly.site/  
-**Format Paket:** `.msixbundle` (`Switchly-2.0.6.0-win-x64.msixbundle` membungkus `win-x64` self-contained .NET 10 + Chromium/CEF `156.0.30` proprietary codecs, native Win32 `HwndHost` DirectComposition GPU rendering, `8 MB` stack reserve `CefSharp.BrowserSubprocess.SelfHost`, `<CetCompat>false</CetCompat>`, `runFullTrust`)  
+**Format Paket:** `.msixbundle` (`Switchly-2.0.7.0-win-x64.msixbundle` membungkus `win-x64` self-contained .NET 10 + Chromium/CEF `156.0.30` proprietary codecs, native Win32 `HwndHost` DirectComposition GPU rendering, `8 MB` stack reserve `CefSharp.BrowserSubprocess.SelfHost`, `<CetCompat>false</CetCompat>`, `runFullTrust`)  
 **Skema Paket (`v2.0.1`):** Free (maks. 5 profil aktif tanpa login), Trial Creator 7 Hari Gratis (OTP email), Creator Bulanan (`Rp 20.000/bln`, maks. 2 PC), Creator Tahunan (`Rp 150.000/thn`, maks. 2 PC), dan Creator Permanen (`Rp 350.000` sekali bayar, terkunci khusus 1 instalasi Windows).  
 **Code-Signing:** Otomatis & **Gratis** ditandatangani oleh Microsoft Store saat upload di Partner Center.
 
