@@ -1,6 +1,6 @@
 # Switchly Next
 
-> **Project phase:** **M-009 Complete — Switchly v2.0.7 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D24` complete; **152/152 desktop + 42/42 server tests PASS**; EF Core 10 orphaned `__EFMigrationsLock` startup-hang recovery + non-blocking `ShowWindowAsync` (`D24`), `8 MB` (`0x800000`) PE stack reserve for CEF `SelfHost` renderers + Win32 `ShowWindowAsync` / `CalculateNativeWinOcclusion` (`D23`), Windows 10/11 `<supportedOS>` DirectComposition GPU manifest fix + native multi-tab scaling (`D22`), `CefSharp.Wpf.HwndHost` + non-destructive crash recovery (`D21`), and CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
+> **Project phase:** **M-009 Complete — Switchly v2.0.8 Commercial Release Ready** (`TASK-001`..`043` + `D1`..`D25` complete; **162/162 desktop + 42/42 server tests PASS**; cookie-safe **Bersihkan Cache Profil**, `about:blank` subframe fix & `F12`/`Ctrl+Shift+I` DevTools shortcuts (`D25`), EF Core 10 orphaned `__EFMigrationsLock` startup-hang recovery + `ShowWindowAsync` (`D24`), `8 MB` (`0x800000`) PE stack reserve for CEF `SelfHost` renderers (`D23`), Windows 10/11 `<supportedOS>` DirectComposition GPU manifest fix + native multi-tab scaling (`D22`), `CefSharp.Wpf.HwndHost` + non-destructive crash recovery (`D21`), and CEF `156.0.30` proprietary-codec overlay verified; live `https://api.switchly.site` Creator licensing & Midtrans billing active; self-contained `.msixbundle` for Microsoft Store `9PH5FF24TKZR` + Inno Setup EXE + Portable ZIP verified on Windows 11 x64).  
 > **Product name:** Switchly (official name per D8; https://www.switchly.site/).  
 > **Purpose:** Windows desktop workspace for managing many isolated web browser profiles, tabs and windows.
 
@@ -125,4 +125,4 @@ The original Switchly repository is reference-only. This generation starts from 
 
 ## 11. Current next step
 
-**v2.0.7 (`2.0.7.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, recovering cleanly from orphaned SQLite `__EFMigrationsLock` rows on startup and switching child `HwndHost` visibility to asynchronous `ShowWindowAsync` (`D24`), alongside the `8 MB` (`0x800000`) native thread stack for `SelfHost` renderers (`D23`) and `D21`–`D22`.
+**v2.0.8 (`2.0.8.0`) is packaged and verified for Microsoft Store (`9PH5FF24TKZR`) and direct distribution**, adding cookie-safe per-profile cache cleanup (**Bersihkan Cache Profil**), permitting `about:blank` subframes for web apps like Google Flow, and enabling `F12`/`Ctrl+Shift+I` DevTools (`D25`), alongside `D21`–`D24`.

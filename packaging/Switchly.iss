@@ -3,7 +3,7 @@
 ; Compile via: ISCC.exe /DAppVersion=0.9.0-beta.1 /DPublishDir=..\artifacts\publish\win-x64 packaging\Switchly.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.0.7"
+  #define AppVersion "2.0.8"
 #endif
 
 #ifndef PublishDir

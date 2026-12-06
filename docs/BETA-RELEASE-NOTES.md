@@ -1,10 +1,13 @@
-# Catatan Rilis — Switchly 2.0.7
+# Catatan Rilis — Switchly 2.0.8
 
-**Tanggal:** 2026-12-05  
-**Kanal:** Rilis Publik v2.0.7 (Pemulihan otomatis lock migrasi SQLite `__EFMigrationsLock`, visibilitas HWND asinkron, *stack reserve* 8 MB untuk proses *SelfHost* CEF/V8, isolasi crash popup OAuth, dan pembersihan urutan tutup tab)  
+**Tanggal:** 2026-12-06  
+**Kanal:** Rilis Publik v2.0.8 (Fitur **Bersihkan Cache Profil** yang aman untuk cookie/login, izin subframe `about:blank` untuk Google Flow, shortcut DevTools `F12` / `Ctrl+Shift+I`, serta stabilitas `v2.0.7`)  
 **OS Resmi:** Windows 11 x64
 
-## Pembaruan Utama v2.0.7
+## Pembaruan Utama v2.0.8
+
+- **Bersihkan Cache Profil (Aman Cookie & Login):** Kini tersedia di menu klik-kanan profil (Sidebar & Dashboard) serta menu `⋯` di ruang kerja browser untuk menghapus cache HTTP, `Code Cache`, dan `GPUCache` profil tanpa menghapus cookie, sesi login, maupun Password Vault.
+- **Kompatibilitas Subframe & DevTools (`about:blank` + `F12`):** Subframe `about:blank` kini diizinkan agar aplikasi web modern seperti Google Flow berjalan lancar, serta tersedia shortcut `F12` / `Ctrl+Shift+I` untuk inspeksi DevTools langsung di dalam tab.
 
 - **Perbaikan Startup *Not Responding* (`DatabaseHealthCheck` & `ShowWindowAsync`):** Switchly kini otomatis membersihkan baris kunci `__EFMigrationsLock` yang tertinggal bila proses sebelumnya berhenti paksa dan hanya menjalankan migrasi bila ada migrasi tertunda, serta memakai Win32 `ShowWindowAsync` untuk mencegah *deadlock* lintas-thread WPF/CEF.
 - **Stack Proses Tab 8 MB (`0x800000`, `Set-CefStackReserve.ps1`):** `Switchly.App.exe` disetel ke *stack reserve* `8 MB` (sebelumnya bawaan .NET `1,5 MB`), menyamai `CefSharp.BrowserSubprocess.exe` dan Chrome agar situs berat (Google Flow, SeaArt, Claude, ChatGPT) tidak terkena *stack overflow* (`0xC00000FD` -> `0xFFFF7003`).
