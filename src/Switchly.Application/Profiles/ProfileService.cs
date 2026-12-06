@@ -143,6 +143,19 @@ public sealed class ProfileService : IProfileService
         _storage.DeleteIfExists(storagePath);
     }
 
+    public async Task<ProfileCacheClearResult> ClearCacheAsync(Guid profileId, bool isProfileActive = false, CancellationToken cancellationToken = default)
+    {
+        if (isProfileActive || (_lockManager?.IsLocked(profileId) ?? false))
+        {
+            throw new ProfileInUseException(profileId);
+        }
+
+        var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
+            ?? throw new ProfileNotFoundException(profileId);
+
+        return _storage.ClearCache(existing.StorageRelativePath);
+    }
+
     public Task<IReadOnlyList<BrowserProfile>> ListAsync(bool includeArchived = false, CancellationToken cancellationToken = default)
         => _repository.GetAllAsync(includeArchived, cancellationToken);
 

@@ -154,6 +154,8 @@
                                 <MenuItem Header="Riwayat Kunjungan..." Click="OnShowHistoryClick"/>
                                 <MenuItem Header="Semua Unduhan..." Click="OnOpenFullDownloadsClick"/>
                                 <Separator/>
+                                <MenuItem Header="Bersihkan Cache Profil Ini..." Click="OnClearProfileCacheMenuClick"/>
+                                <Separator/>
                                 <MenuItem Header="Cari di Halaman (Ctrl+F)" Click="OnFindToggleClick"/>
                                 <MenuItem Header="Buka di Jendela Baru" Click="OnNewWindowClick"/>
                             </ContextMenu>

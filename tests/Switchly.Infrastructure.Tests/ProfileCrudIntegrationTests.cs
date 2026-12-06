@@ -74,4 +74,51 @@ public class ProfileCrudIntegrationTests
 
         Assert.Throws<ArgumentException>(() => storage.ResolveDirectChildPath(unsafePath));
     }
+
+    [Fact]
+    public void LocalProfileStorageDirectory_ClearCache_DeletesOnlyCachesAndPreservesCookiesAndSessionData()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"switchly-cacheclear-{Guid.NewGuid():N}");
+        var profileFolder = Guid.NewGuid().ToString("N");
+        var storage = new LocalProfileStorageDirectory(tempRoot);
+
+        try
+        {
+            var profileDir = storage.EnsureCreated(profileFolder);
+            var httpCacheFile = Path.Combine(profileDir, "Cache", "Cache_Data", "data_0");
+            var codeCacheFile = Path.Combine(profileDir, "Code Cache", "js", "entry.bin");
+            var gpuCacheFile = Path.Combine(profileDir, "GPUCache", "data_0");
+            var cookiesFile = Path.Combine(profileDir, "Network", "Cookies");
+            var localStorageFile = Path.Combine(profileDir, "Local Storage", "leveldb", "CURRENT");
+            var indexedDbFile = Path.Combine(profileDir, "IndexedDB", "https_flow.google_0.indexeddb.leveldb", "000001.log");
+
+            foreach (var file in new[] { httpCacheFile, codeCacheFile, gpuCacheFile, cookiesFile, localStorageFile, indexedDbFile })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                File.WriteAllBytes(file, [1, 2, 3, 4, 5]);
+            }
+
+            // Hold one cache file locked to verify graceful partial cleanup without throwing.
+            using var lockedStream = new FileStream(gpuCacheFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+            var result = storage.ClearCache(profileFolder);
+
+            Assert.Equal(2, result.DeletedFiles);
+            Assert.Equal(10L, result.BytesFreed);
+            Assert.Equal(1, result.SkippedLockedFiles);
+            Assert.False(File.Exists(httpCacheFile));
+            Assert.False(File.Exists(codeCacheFile));
+            Assert.True(File.Exists(gpuCacheFile));
+            Assert.True(File.Exists(cookiesFile));
+            Assert.True(File.Exists(localStorageFile));
+            Assert.True(File.Exists(indexedDbFile));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
 }

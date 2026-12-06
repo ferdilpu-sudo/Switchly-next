@@ -163,6 +163,9 @@ public class ProfileSessionManagerTests
         {
         }
 
+        public ProfileCacheClearResult ClearCache(string storageRelativePath)
+            => new(0, 0, 0);
+
         public void ProcessPendingDeletes()
         {
         }

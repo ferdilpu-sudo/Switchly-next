@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Switchly.App.Common;
 using Switchly.App.Navigation;
 using Switchly.App.Themes;
 using Switchly.App.ViewModels;
@@ -955,6 +956,14 @@ public partial class MainWindow : Window
         if (ExtractItem(sender) is { } item)
         {
             await _viewModel.DuplicateProfileAsync(item.ProfileId);
+        }
+    }
+
+    private async void OnClearProfileCacheClick(object sender, RoutedEventArgs e)
+    {
+        if (ExtractItem(sender) is { } item)
+        {
+            await ProfileCacheUiHelper.ConfirmAndClearAsync(this, item.Profile, reopenIfActive: false);
         }
     }
 

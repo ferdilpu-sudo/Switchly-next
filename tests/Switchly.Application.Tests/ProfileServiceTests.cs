@@ -112,6 +112,30 @@ public class ProfileServiceTests
         Assert.Empty(await service.ListAsync(includeArchived: true));
     }
 
+    [Fact]
+    public async Task ClearCacheAsync_RejectsActiveOrLockedProfile_AndClearsWhenIdle()
+    {
+        var repo = new InMemoryProfileRepository();
+        var storage = new FakeProfileStorageDirectory();
+        var lockManager = new FakeProfileLockManager();
+        var service = new ProfileService(repo, storage, lockManager);
+
+        var profile = await service.CreateAsync(new CreateProfileCommand("Cache Profile"));
+        storage.SimulatedFiles[profile.StorageRelativePath] = ["Cache/f_00001", "Network/Cookies"];
+
+        await Assert.ThrowsAsync<ProfileInUseException>(() => service.ClearCacheAsync(profile.ProfileId, isProfileActive: true));
+
+        Assert.True(lockManager.TryAcquire(profile.ProfileId));
+        await Assert.ThrowsAsync<ProfileInUseException>(() => service.ClearCacheAsync(profile.ProfileId, isProfileActive: false));
+
+        lockManager.Release(profile.ProfileId);
+        var result = await service.ClearCacheAsync(profile.ProfileId, isProfileActive: false);
+        Assert.Equal(1, result.DeletedFiles);
+        Assert.True(result.BytesFreed > 0);
+        Assert.Contains("Network/Cookies", storage.SimulatedFiles[profile.StorageRelativePath]);
+        Assert.DoesNotContain("Cache/f_00001", storage.SimulatedFiles[profile.StorageRelativePath]);
+    }
+
     private sealed class FakeProfileLockManager : IProfileLockManager
     {
         private readonly HashSet<Guid> _locked = [];
@@ -173,6 +197,17 @@ public class ProfileServiceTests
         {
             CreatedPaths.Remove(storageRelativePath);
             SimulatedFiles.Remove(storageRelativePath);
+        }
+
+        public ProfileCacheClearResult ClearCache(string storageRelativePath)
+        {
+            if (!SimulatedFiles.TryGetValue(storageRelativePath, out var files))
+            {
+                return new ProfileCacheClearResult(0, 0, 0);
+            }
+
+            var removed = files.RemoveAll(f => f.StartsWith("Cache/", StringComparison.OrdinalIgnoreCase));
+            return new ProfileCacheClearResult(removed * 1024L, removed, 0);
         }
 
         public void ProcessPendingDeletes()

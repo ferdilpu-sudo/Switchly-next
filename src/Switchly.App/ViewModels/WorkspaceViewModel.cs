@@ -1041,6 +1041,54 @@ public sealed class WorkspaceViewModel : ViewModelBase
         }
     }
 
+    public bool IsProfileSessionActive(Guid profileId)
+        => _sessionManager.GetState(profileId) == ProfileRuntimeState.Active;
+
+    public async Task<ProfileCacheClearResult?> ClearProfileCacheAsync(BrowserProfile profile, bool reopenIfActive = false)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ErrorMessage = null;
+
+        try
+        {
+            var wasActive = IsProfileSessionActive(profile.ProfileId);
+            if (wasActive)
+            {
+                await _windowCoordinator.CloseProfileWindowsAsync(profile.ProfileId);
+                // Allow Chromium network/storage utility processes a brief window to release disk cache handles.
+                await Task.Delay(250);
+            }
+
+            ProfileCacheClearResult result;
+            using (var scope = _scopeFactory.CreateScope())
+            {
+                var profileService = scope.ServiceProvider.GetRequiredService<IProfileService>();
+                result = await Task.Run(() =>
+                    profileService.ClearCacheAsync(profile.ProfileId, isProfileActive: false));
+            }
+
+            RefreshResourceUsage();
+
+            if (wasActive && reopenIfActive)
+            {
+                await OpenOrFocusProfileAsync(profile);
+            }
+
+            return result;
+        }
+        catch (ProfileInUseException)
+        {
+            ErrorMessage = $"Profil '{profile.Name}' masih menahan kunci sesi. Tutup sesi terlebih dahulu lalu ulangi.";
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to clear cache for profile {ProfileId}.", profile.ProfileId);
+            ErrorMessage = $"Gagal membersihkan cache profil '{profile.Name}': {ex.Message}";
+            return null;
+        }
+    }
+
     public async Task OpenOrFocusProfileAsync(BrowserProfile profile)
     {
         ErrorMessage = null;

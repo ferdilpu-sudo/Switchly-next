@@ -9,6 +9,18 @@ namespace Switchly.Infrastructure.Persistence;
 /// </summary>
 public sealed class LocalProfileStorageDirectory : IProfileStorageDirectory
 {
+    // Strict allowlist of disposable Chromium cache directories; never touch Network/Cookies,
+    // Local Storage, IndexedDB, Session Storage, Service Worker DB, or Preferences.
+    private static readonly string[] DisposableCacheSubdirectories =
+    [
+        "Cache",
+        "Code Cache",
+        "GPUCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+        "Shared Dictionary",
+    ];
+
     private readonly string _rootCachePath;
     private readonly string _tombstoneFilePath;
     private readonly object _tombstoneLock = new();
@@ -53,6 +65,65 @@ public sealed class LocalProfileStorageDirectory : IProfileStorageDirectory
             // Chromium may retain a handle inside <profile-guid> until process exit;
             // queue for deterministic cleanup on next startup before Cef.Initialize().
             EnqueuePendingDelete(storageRelativePath);
+        }
+    }
+
+    public ProfileCacheClearResult ClearCache(string storageRelativePath)
+    {
+        var profileRoot = ResolveDirectChildPath(storageRelativePath);
+        if (!Directory.Exists(profileRoot))
+        {
+            return new ProfileCacheClearResult(0, 0, 0);
+        }
+
+        long bytesFreed = 0;
+        var deletedFiles = 0;
+        var skippedLockedFiles = 0;
+
+        foreach (var subDirName in DisposableCacheSubdirectories)
+        {
+            var cacheDir = Path.Combine(profileRoot, subDirName);
+            if (!Directory.Exists(cacheDir))
+            {
+                continue;
+            }
+
+            foreach (var filePath in Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    var length = new FileInfo(filePath).Length;
+                    File.Delete(filePath);
+                    bytesFreed += length;
+                    deletedFiles++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    skippedLockedFiles++;
+                }
+            }
+
+            DeleteEmptySubdirectories(cacheDir);
+        }
+
+        return new ProfileCacheClearResult(bytesFreed, deletedFiles, skippedLockedFiles);
+    }
+
+    private static void DeleteEmptySubdirectories(string rootDir)
+    {
+        foreach (var subDir in Directory.EnumerateDirectories(rootDir, "*", SearchOption.AllDirectories)
+                     .OrderByDescending(path => path.Length))
+        {
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(subDir).Any())
+                {
+                    Directory.Delete(subDir, recursive: false);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 

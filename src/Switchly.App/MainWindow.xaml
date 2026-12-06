@@ -135,6 +135,7 @@
                                                     <MenuItem Header="Favorit / Hapus Favorit" Click="OnToggleFavoriteClick" Tag="{Binding}"/>
                                                     <MenuItem Header="Duplikat Konfigurasi (Tanpa Sesi)" Click="OnDuplicateProfileClick" Tag="{Binding}"/>
                                                     <MenuItem Header="Impor dari Chrome/Edge..." Click="OnImportForProfileClick" Tag="{Binding}"/>
+                                                    <MenuItem Header="Bersihkan Cache Profil..." Click="OnClearProfileCacheClick" Tag="{Binding}"/>
                                                     <MenuItem Header="Arsipkan / Pulihkan" Click="OnToggleArchiveClick" Tag="{Binding}"/>
                                                     <Separator/>
                                                     <MenuItem Header="Hapus Profil" Click="OnDeleteProfileClick" Tag="{Binding}"
@@ -827,6 +828,7 @@
                                                         <MenuItem Header="Favorit / Hapus Favorit" Click="OnToggleFavoriteClick" Tag="{Binding}"/>
                                                         <MenuItem Header="Duplikat Konfigurasi (Tanpa Sesi)" Click="OnDuplicateProfileClick" Tag="{Binding}"/>
                                                         <MenuItem Header="Impor dari Chrome/Edge..." Click="OnImportForProfileClick" Tag="{Binding}"/>
+                                                        <MenuItem Header="Bersihkan Cache Profil..." Click="OnClearProfileCacheClick" Tag="{Binding}"/>
                                                         <MenuItem Header="Arsipkan / Pulihkan" Click="OnToggleArchiveClick" Tag="{Binding}"/>
                                                         <Separator/>
                                                         <MenuItem Header="Hapus Profil" Click="OnDeleteProfileClick" Tag="{Binding}"

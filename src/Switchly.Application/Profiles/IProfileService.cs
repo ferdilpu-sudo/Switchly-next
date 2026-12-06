@@ -17,5 +17,7 @@ public interface IProfileService
 
     Task DeleteAsync(Guid profileId, bool isProfileActive = false, CancellationToken cancellationToken = default);
 
+    Task<ProfileCacheClearResult> ClearCacheAsync(Guid profileId, bool isProfileActive = false, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<BrowserProfile>> ListAsync(bool includeArchived = false, CancellationToken cancellationToken = default);
 }

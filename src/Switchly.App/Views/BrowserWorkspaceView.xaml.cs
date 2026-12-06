@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Switchly.App.Common;
 using Switchly.App.ViewModels;
 using Switchly.Application.Browser;
 using Switchly.Application.Vault;
@@ -986,6 +987,9 @@ public partial class BrowserWorkspaceView : UserControl
 
     private async void OnNewWindowClick(object sender, RoutedEventArgs e)
         => await _openNewWindowCallback(_profile);
+
+    private async void OnClearProfileCacheMenuClick(object sender, RoutedEventArgs e)
+        => await ProfileCacheUiHelper.ConfirmAndClearAsync(Window.GetWindow(this), _profile, reopenIfActive: true);
 
     private void OnBookmarkRightClick(object sender, MouseButtonEventArgs e)
     {
