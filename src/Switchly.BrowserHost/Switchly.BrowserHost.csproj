@@ -9,6 +9,10 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(EnableDiagnosticCdp)' == 'true'">
+    <DefineConstants>$(DefineConstants);DIAGNOSTIC_CDP</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="CefSharp.Wpf.HwndHost" />
   </ItemGroup>

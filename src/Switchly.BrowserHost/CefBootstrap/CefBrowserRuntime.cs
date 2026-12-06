@@ -83,6 +83,12 @@ public sealed class CefBrowserRuntime : IBrowserRuntime
         settings.CefCommandLineArgs["log-severity"] = "disable";
 #endif
 
+#if DIAGNOSTIC_CDP
+        // Local-only loopback CDP port for chrome-devtools-mcp diagnostics (never compiled into Release packages).
+        settings.RemoteDebuggingPort = 9222;
+        settings.CefCommandLineArgs["remote-debugging-address"] = "127.0.0.1";
+#endif
+
         // Do not clamp renderer-process-limit and keep CalculateNativeWinOcclusion enabled (default in Chrome/Edge)
         // so background hidden HwndHost tabs freeze animations/timers and release compositor resources natively.
         const string extraDisabledFeatures =
