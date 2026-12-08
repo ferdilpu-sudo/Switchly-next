@@ -114,6 +114,68 @@ public class ProfileSessionManagerTests
         Assert.Equal(ProfileRuntimeState.Active, manager.GetState(profile.ProfileId));
     }
 
+    [Fact]
+    public async Task CloseWindow_While_Second_OpenWindowAsync_In_CreateWindowHost_Does_Not_Dispose_Context_Early()
+    {
+        var profile = CreateProfile("ConcurrentTab");
+        var store = new FakeSessionStore(profile);
+        var lockMgr = new FakeLockManager();
+        var runtime = new FakeBrowserRuntime();
+        using var manager = new ProfileSessionManager(store, new FakeStorage(), lockMgr, runtime);
+
+        var w1 = await manager.OpenWindowAsync(profile.ProfileId, "https://example.com/1");
+        var enteredCreate = new ManualResetEventSlim(false);
+        var allowFinishCreate = new ManualResetEventSlim(false);
+        var contextWasDisposedDuringCreate = false;
+
+        runtime.OnBeforeCreateWindowHost = ctx =>
+        {
+            enteredCreate.Set();
+            allowFinishCreate.Wait(TimeSpan.FromSeconds(5));
+            contextWasDisposedDuringCreate = ((FakeContext)ctx).Disposed;
+        };
+
+        var openW2Task = Task.Run(() => manager.OpenWindowAsync(profile.ProfileId, "https://example.com/2"));
+        Assert.True(enteredCreate.Wait(TimeSpan.FromSeconds(5)));
+
+        // Close the first window while the second window is mid-construction on the same RequestContext.
+        manager.CloseWindow(profile.ProfileId, w1);
+        allowFinishCreate.Set();
+
+        var w2 = await openW2Task;
+        Assert.False(contextWasDisposedDuringCreate);
+        Assert.True(lockMgr.IsLocked(profile.ProfileId));
+        Assert.Equal(ProfileRuntimeState.Active, manager.GetState(profile.ProfileId));
+
+        manager.CloseWindow(profile.ProfileId, w2);
+        Assert.False(lockMgr.IsLocked(profile.ProfileId));
+        Assert.Equal(ProfileRuntimeState.Suspended, manager.GetState(profile.ProfileId));
+    }
+
+    [Fact]
+    public async Task CloseProfileAsync_Releases_Lock_Even_When_Window_Dispose_Throws()
+    {
+        var profile = CreateProfile("ThrowingWindow");
+        var store = new FakeSessionStore(profile);
+        var lockMgr = new FakeLockManager();
+        var runtime = new FakeBrowserRuntime { ThrowOnWindowDispose = true };
+        using var manager = new ProfileSessionManager(store, new FakeStorage(), lockMgr, runtime);
+
+        _ = await manager.OpenWindowAsync(profile.ProfileId, "https://example.com");
+        Assert.True(lockMgr.IsLocked(profile.ProfileId));
+
+        await manager.CloseProfileAsync(profile.ProfileId);
+
+        Assert.False(lockMgr.IsLocked(profile.ProfileId));
+        Assert.Equal(ProfileRuntimeState.Closed, manager.GetState(profile.ProfileId));
+
+        // Verify profile can be cleanly reopened afterward.
+        runtime.ThrowOnWindowDispose = false;
+        var reopened = await manager.OpenWindowAsync(profile.ProfileId, "https://example.com/reopened");
+        Assert.NotNull(reopened);
+        Assert.Equal(ProfileRuntimeState.Active, manager.GetState(profile.ProfileId));
+    }
+
     private static BrowserProfile CreateProfile(string name, string? startupUrl = null)
     {
         var id = Guid.NewGuid();
@@ -186,6 +248,10 @@ public class ProfileSessionManagerTests
     {
         public bool FailOnCreateContext { get; set; }
 
+        public bool ThrowOnWindowDispose { get; set; }
+
+        public Action<IBrowserProfileContext>? OnBeforeCreateWindowHost { get; set; }
+
         public bool Initialize(string rootCachePath, string? logDirectory = null) => true;
 
         public void Shutdown()
@@ -203,7 +269,10 @@ public class ProfileSessionManagerTests
         }
 
         public IBrowserWindowHost CreateWindowHost(IBrowserProfileContext profileContext, string initialUrl)
-            => new FakeWindowHost(initialUrl);
+        {
+            OnBeforeCreateWindowHost?.Invoke(profileContext);
+            return new FakeWindowHost(initialUrl, ThrowOnWindowDispose);
+        }
     }
 
     private sealed class FakeContext(Guid profileId, string storagePath) : IBrowserProfileContext
@@ -217,7 +286,7 @@ public class ProfileSessionManagerTests
         public void Dispose() => Disposed = true;
     }
 
-    private sealed class FakeWindowHost(string initialUrl) : IBrowserWindowHost
+    private sealed class FakeWindowHost(string initialUrl, bool throwOnDispose = false) : IBrowserWindowHost
     {
         public bool CanGoBack { get; private set; }
 
@@ -304,6 +373,13 @@ public class ProfileSessionManagerTests
 
         public void SimulateFullscreen(bool isFullscreen) => FullscreenModeChanged?.Invoke(isFullscreen);
 
-        public void Dispose() => Disposed = true;
+        public void Dispose()
+        {
+            Disposed = true;
+            if (throwOnDispose)
+            {
+                throw new InvalidOperationException("Simulated window dispose error.");
+            }
+        }
     }
 }

@@ -20,6 +20,7 @@ public sealed class ProfileSessionManager : IProfileSessionManager
     private readonly object _gate = new();
     private readonly Dictionary<Guid, ActiveProfileSession> _sessions = [];
     private readonly Dictionary<Guid, Task<IBrowserProfileContext>> _inFlightOpens = [];
+    private readonly Dictionary<Guid, Task> _inFlightCloses = [];
     private readonly HashSet<Guid> _closingProfiles = [];
     private readonly Dictionary<Guid, ProfileRuntimeState> _states = [];
     private bool _disposed;
@@ -40,17 +41,34 @@ public sealed class ProfileSessionManager : IProfileSessionManager
 
     public event Action<ProfileSessionSnapshot>? StateChanged;
 
-    public Task<IBrowserProfileContext> OpenProfileAsync(Guid profileId, CancellationToken cancellationToken = default)
+    public async Task<IBrowserProfileContext> OpenProfileAsync(Guid profileId, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
 
+        while (true)
+        {
+            Task? inFlightClose;
+            lock (_gate)
+            {
+                _inFlightCloses.TryGetValue(profileId, out inFlightClose);
+            }
+
+            if (inFlightClose is null)
+            {
+                break;
+            }
+
+            await (cancellationToken.CanBeCanceled ? inFlightClose.WaitAsync(cancellationToken) : inFlightClose);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
+
         Task<IBrowserProfileContext> sharedTask;
         lock (_gate)
         {
-            if (_sessions.TryGetValue(profileId, out var existing))
+            if (_sessions.TryGetValue(profileId, out var existing) && !existing.CloseRequested)
             {
-                return Task.FromResult(existing.Context);
+                return existing.Context;
             }
 
             if (_inFlightOpens.TryGetValue(profileId, out var inFlight))
@@ -68,9 +86,9 @@ public sealed class ProfileSessionManager : IProfileSessionManager
             }
         }
 
-        return cancellationToken.CanBeCanceled
+        return await (cancellationToken.CanBeCanceled
             ? sharedTask.WaitAsync(cancellationToken)
-            : sharedTask;
+            : sharedTask);
     }
 
     private async Task<IBrowserProfileContext> OpenProfileCoreAsync(Guid profileId)
@@ -115,10 +133,17 @@ public sealed class ProfileSessionManager : IProfileSessionManager
             }
             catch (Exception ex)
             {
-                context?.Dispose();
-                _lockManager.Release(profileId);
+                try
+                {
+                    context?.Dispose();
+                }
+                finally
+                {
+                    _lockManager.Release(profileId);
+                }
+
                 var nextState = ex is OperationCanceledException ? ProfileRuntimeState.Closed : ProfileRuntimeState.Error;
-                SetState(profileId, nextState, openWindowCount: 0, lastError: ex is OperationCanceledException ? null : ex.GetType().Name);
+                TrySetState(profileId, nextState, openWindowCount: 0, lastError: ex is OperationCanceledException ? null : ex.GetType().Name);
                 throw;
             }
         }
@@ -139,13 +164,16 @@ public sealed class ProfileSessionManager : IProfileSessionManager
         var context = await OpenProfileAsync(profileId, cancellationToken);
 
         string resolvedUrl;
+        ActiveProfileSession sessionRef;
         lock (_gate)
         {
-            if (!_sessions.TryGetValue(profileId, out var session))
+            if (!_sessions.TryGetValue(profileId, out var session) || session.CloseRequested)
             {
                 throw new InvalidOperationException($"Profile '{profileId}' was closed before window creation completed.");
             }
 
+            session.PendingWindowCreations++;
+            sessionRef = session;
             resolvedUrl = !string.IsNullOrWhiteSpace(initialUrl)
                 ? initialUrl
                 : session.Profile.StartupUrl ?? DefaultBlankUrl;
@@ -159,36 +187,68 @@ public sealed class ProfileSessionManager : IProfileSessionManager
         catch
         {
             ActiveProfileSession? orphanToClose = null;
+            ProfileRuntimeState orphanState = ProfileRuntimeState.Error;
+            string? orphanError = "WindowCreationFailed";
             lock (_gate)
             {
-                if (_sessions.TryGetValue(profileId, out var s) && s.Windows.Count == 0)
+                sessionRef.PendingWindowCreations = Math.Max(0, sessionRef.PendingWindowCreations - 1);
+                if (_sessions.TryGetValue(profileId, out var s)
+                    && ReferenceEquals(s, sessionRef)
+                    && s.Windows.Count == 0
+                    && s.PendingWindowCreations == 0)
                 {
                     _sessions.Remove(profileId);
                     orphanToClose = s;
+                    if (s.CloseRequested)
+                    {
+                        orphanState = ProfileRuntimeState.Closed;
+                        orphanError = null;
+                    }
                 }
             }
 
             if (orphanToClose is not null)
             {
-                orphanToClose.Context.Dispose();
-                _lockManager.Release(profileId);
-                SetState(profileId, ProfileRuntimeState.Error, openWindowCount: 0, lastError: "WindowCreationFailed");
+                DisposeSessionResources(profileId, orphanToClose, orphanState, orphanError);
             }
 
             throw;
         }
 
         int count;
+        ActiveProfileSession? deferredCloseSession = null;
         lock (_gate)
         {
-            if (!_sessions.TryGetValue(profileId, out var session))
+            sessionRef.PendingWindowCreations = Math.Max(0, sessionRef.PendingWindowCreations - 1);
+            if (!_sessions.TryGetValue(profileId, out var session) || !ReferenceEquals(session, sessionRef) || session.CloseRequested)
             {
-                windowHost.Dispose();
-                throw new InvalidOperationException($"Profile '{profileId}' closed concurrently.");
+                if (_sessions.TryGetValue(profileId, out var closing)
+                    && ReferenceEquals(closing, sessionRef)
+                    && closing.Windows.Count == 0
+                    && closing.PendingWindowCreations == 0)
+                {
+                    _sessions.Remove(profileId);
+                    deferredCloseSession = closing;
+                }
+
+                count = -1;
+            }
+            else
+            {
+                session.Windows.Add(windowHost);
+                count = session.Windows.Count;
+            }
+        }
+
+        if (count < 0)
+        {
+            SafeDisposeWindow(windowHost);
+            if (deferredCloseSession is not null)
+            {
+                DisposeSessionResources(profileId, deferredCloseSession, ProfileRuntimeState.Closed);
             }
 
-            session.Windows.Add(windowHost);
-            count = session.Windows.Count;
+            throw new InvalidOperationException($"Profile '{profileId}' closed concurrently.");
         }
 
         SetState(profileId, ProfileRuntimeState.Active, count);
@@ -206,27 +266,25 @@ public sealed class ProfileSessionManager : IProfileSessionManager
         {
             if (!_sessions.TryGetValue(profileId, out var session) || !session.Windows.Remove(windowHost))
             {
-                windowHost.Dispose();
+                SafeDisposeWindow(windowHost);
                 return;
             }
 
             remainingWindows = session.Windows.Count;
 
-            if (remainingWindows == 0)
+            if (remainingWindows == 0 && session.PendingWindowCreations == 0)
             {
                 _sessions.Remove(profileId);
                 sessionToSuspend = session;
             }
         }
 
-        windowHost.Dispose();
+        SafeDisposeWindow(windowHost);
 
         if (sessionToSuspend is not null)
         {
-            SetState(profileId, ProfileRuntimeState.Suspending, openWindowCount: 0);
-            sessionToSuspend.Context.Dispose();
-            _lockManager.Release(profileId);
-            SetState(profileId, ProfileRuntimeState.Suspended, openWindowCount: 0);
+            TrySetState(profileId, ProfileRuntimeState.Suspending, openWindowCount: 0);
+            DisposeSessionResources(profileId, sessionToSuspend, ProfileRuntimeState.Suspended);
         }
         else
         {
@@ -236,54 +294,102 @@ public sealed class ProfileSessionManager : IProfileSessionManager
 
     public async Task CloseProfileAsync(Guid profileId, CancellationToken cancellationToken = default)
     {
-        Task<IBrowserProfileContext>? inFlightToDrain;
+        var closeTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? previousClose;
         lock (_gate)
         {
-            if (_inFlightOpens.TryGetValue(profileId, out inFlightToDrain))
+            _inFlightCloses.TryGetValue(profileId, out previousClose);
+            if (previousClose is null)
             {
-                _closingProfiles.Add(profileId);
+                _inFlightCloses[profileId] = closeTcs.Task;
             }
         }
 
-        if (inFlightToDrain is not null)
+        if (previousClose is not null)
         {
-            try
-            {
-                await inFlightToDrain.ConfigureAwait(false);
-            }
-            catch
-            {
-                // Expected when cancelled/faulted during startup; drain before proceeding.
-            }
+            await previousClose;
+            return;
         }
 
-        ActiveProfileSession? sessionToClose;
-        List<IBrowserWindowHost> windowsToDispose;
-
-        lock (_gate)
+        try
         {
-            _closingProfiles.Remove(profileId);
-            if (!_sessions.TryGetValue(profileId, out sessionToClose))
+            Task<IBrowserProfileContext>? inFlightToDrain;
+            lock (_gate)
             {
-                SetState(profileId, ProfileRuntimeState.Closed, openWindowCount: 0);
-                return;
+                if (_inFlightOpens.TryGetValue(profileId, out inFlightToDrain))
+                {
+                    _closingProfiles.Add(profileId);
+                }
             }
 
-            _sessions.Remove(profileId);
-            windowsToDispose = [.. sessionToClose.Windows];
-            sessionToClose.Windows.Clear();
+            if (inFlightToDrain is not null)
+            {
+                try
+                {
+                    await inFlightToDrain;
+                }
+                catch
+                {
+                    // Expected when cancelled/faulted during startup; drain before proceeding.
+                }
+            }
+
+            ActiveProfileSession? sessionToClose = null;
+            ActiveProfileSession? sessionWaitingForPending = null;
+            List<IBrowserWindowHost> windowsToDispose;
+
+            lock (_gate)
+            {
+                _closingProfiles.Remove(profileId);
+                if (!_sessions.TryGetValue(profileId, out var existing))
+                {
+                    TrySetState(profileId, ProfileRuntimeState.Closed, openWindowCount: 0);
+                    return;
+                }
+
+                existing.CloseRequested = true;
+                windowsToDispose = [.. existing.Windows];
+                existing.Windows.Clear();
+
+                if (existing.PendingWindowCreations == 0)
+                {
+                    _sessions.Remove(profileId);
+                    sessionToClose = existing;
+                }
+                else
+                {
+                    sessionWaitingForPending = existing;
+                }
+            }
+
+            TrySetState(profileId, ProfileRuntimeState.Suspending, openWindowCount: 0);
+
+            foreach (var window in windowsToDispose)
+            {
+                SafeDisposeWindow(window);
+            }
+
+            if (sessionToClose is not null)
+            {
+                DisposeSessionResources(profileId, sessionToClose, ProfileRuntimeState.Closed);
+            }
+            else if (sessionWaitingForPending is not null)
+            {
+                await sessionWaitingForPending.TeardownCompletion.Task;
+            }
         }
-
-        SetState(profileId, ProfileRuntimeState.Suspending, openWindowCount: 0);
-
-        foreach (var window in windowsToDispose)
+        finally
         {
-            window.Dispose();
-        }
+            lock (_gate)
+            {
+                if (_inFlightCloses.TryGetValue(profileId, out var current) && ReferenceEquals(current, closeTcs.Task))
+                {
+                    _inFlightCloses.Remove(profileId);
+                }
+            }
 
-        sessionToClose.Context.Dispose();
-        _lockManager.Release(profileId);
-        SetState(profileId, ProfileRuntimeState.Closed, openWindowCount: 0);
+            closeTcs.TrySetResult();
+        }
     }
 
     public ProfileRuntimeState GetState(Guid profileId)
@@ -317,15 +423,81 @@ public sealed class ProfileSessionManager : IProfileSessionManager
         }
 
         _disposed = true;
-        List<Guid> idsToClose;
+        List<(Guid ProfileId, ActiveProfileSession Session, List<IBrowserWindowHost> Windows)> sessionsToClose = [];
         lock (_gate)
         {
-            idsToClose = [.. _sessions.Keys.Union(_inFlightOpens.Keys)];
+            foreach (var inFlightId in _inFlightOpens.Keys)
+            {
+                _closingProfiles.Add(inFlightId);
+            }
+
+            foreach (var (id, session) in _sessions)
+            {
+                session.CloseRequested = true;
+                var windows = new List<IBrowserWindowHost>(session.Windows);
+                session.Windows.Clear();
+                sessionsToClose.Add((id, session, windows));
+            }
+
+            _sessions.Clear();
         }
 
-        foreach (var id in idsToClose)
+        foreach (var (id, session, windows) in sessionsToClose)
         {
-            CloseProfileAsync(id).GetAwaiter().GetResult();
+            foreach (var window in windows)
+            {
+                SafeDisposeWindow(window);
+            }
+
+            DisposeSessionResources(id, session, ProfileRuntimeState.Closed);
+        }
+    }
+
+    private static void SafeDisposeWindow(IBrowserWindowHost window)
+    {
+        try
+        {
+            window.Dispose();
+        }
+        catch
+        {
+            // Continue disposing remaining handles and releasing profile lock even if one host faults.
+        }
+    }
+
+    private void DisposeSessionResources(
+        Guid profileId,
+        ActiveProfileSession session,
+        ProfileRuntimeState finalState,
+        string? lastError = null)
+    {
+        try
+        {
+            try
+            {
+                session.Context.Dispose();
+            }
+            catch
+            {
+            }
+        }
+        finally
+        {
+            _lockManager.Release(profileId);
+            TrySetState(profileId, finalState, openWindowCount: 0, lastError);
+            session.TeardownCompletion.TrySetResult();
+        }
+    }
+
+    private void TrySetState(Guid profileId, ProfileRuntimeState state, int openWindowCount, string? lastError = null)
+    {
+        try
+        {
+            SetState(profileId, state, openWindowCount, lastError);
+        }
+        catch
+        {
+            // Never allow a faulting UI StateChanged listener to skip lock release or teardown completion.
         }
     }
 
@@ -344,5 +516,8 @@ public sealed class ProfileSessionManager : IProfileSessionManager
         public BrowserProfile Profile { get; } = profile;
         public IBrowserProfileContext Context { get; } = context;
         public List<IBrowserWindowHost> Windows { get; } = [];
+        public int PendingWindowCreations { get; set; }
+        public bool CloseRequested { get; set; }
+        public TaskCompletionSource TeardownCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

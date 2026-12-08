@@ -240,6 +240,11 @@ public sealed class EntitlementServiceTests
         var recreatedUser = Guid.NewGuid();
         Assert.False(await service.IsTrialEligibleAsync(
             recreatedUser, "TRIAL@EXAMPLE.COM", Guid.NewGuid(), Hashing.Sha256Hex("brand-new-hw"), CancellationToken.None));
+
+        // Gmail +tag and dot aliases map to the same canonical trial email hash (BUG-22).
+        Assert.Equal(
+            EntitlementService.ComputeCanonicalTrialEmailHash("creator@gmail.com"),
+            EntitlementService.ComputeCanonicalTrialEmailHash("c.r.e.a.t.o.r+trial2@googlemail.com"));
     }
 
     [Fact]

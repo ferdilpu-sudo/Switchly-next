@@ -235,7 +235,7 @@ public sealed partial class ChromiumBookmarkImporter : IBookmarkImporter
         return null;
     }
 
-    [GeneratedRegex("<a\\s+[^>]*href\\s*=\\s*\"(?<href>[^\"]+)\"[^>]*>(?<title>.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    [GeneratedRegex("<a\\s+[^>]*href\\s*=\\s*\"(?<href>[^\"]+)\"[^>]*>(?<title>.*?)</a>", RegexOptions.IgnoreCase | RegexOptions.Singleline, matchTimeoutMilliseconds: 5000)]
     private static partial Regex NetscapeAnchorRegex();
 
     private sealed class ParseState

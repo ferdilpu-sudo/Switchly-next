@@ -17,8 +17,13 @@ namespace Switchly.Infrastructure.Security;
 public sealed class PortableBackupRestoreService : IBackupRestoreService
 {
     private const string DbEntryName = "data/switchly-next.db";
-    private const string VaultKeyEntryName = "data/vault-key.raw";
+    private const string EncryptedVaultKeyEntryName = "data/vault-key.enc";
+    private const string LegacyVaultKeyEntryName = "data/vault-key.raw";
     private const int VaultKeyBytes = 32;
+    private const int VaultKeyWrapSaltBytes = 16;
+    private const int VaultKeyWrapNonceBytes = 12;
+    private const int VaultKeyWrapTagBytes = 16;
+    private const int WrappedVaultKeyTotalBytes = VaultKeyWrapSaltBytes + VaultKeyWrapNonceBytes + VaultKeyWrapTagBytes + VaultKeyBytes;
 
     private readonly string _appDataRoot;
     private readonly string _dataDirectory;
@@ -89,6 +94,16 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
         var profiles = await _profileRepository.GetAllAsync(includeArchived: true, cancellationToken);
         var profileIds = profiles.Select(p => p.ProfileId).ToList();
 
+        Directory.CreateDirectory(_tempDirectory);
+        var tempZipPath = Path.Combine(_tempDirectory, $"switchly-bak-plain-{Guid.NewGuid():N}.zip");
+        var tempDbCopyPath = Path.Combine(_tempDirectory, $"switchly-bak-db-{Guid.NewGuid():N}.db");
+        var tempArchivePath = fullDestPath + ".tmp";
+
+        // Snapshot DB before inserting the Running BackupJob row so restored DBs never contain a stuck Running job.
+        progress?.Report(new BackupProgress("Menyalin metadata aplikasi...", 0.1));
+        cancellationToken.ThrowIfCancellationRequested();
+        CopySqliteDatabaseSafely(_databasePath, tempDbCopyPath);
+
         var job = new BackupJob
         {
             BackupJobId = Guid.NewGuid(),
@@ -102,19 +117,8 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
         };
         await _backupJobRepository.AddAsync(job, cancellationToken);
 
-        Directory.CreateDirectory(_tempDirectory);
-        var tempZipPath = Path.Combine(_tempDirectory, $"switchly-bak-plain-{Guid.NewGuid():N}.zip");
-        var tempDbCopyPath = Path.Combine(_tempDirectory, $"switchly-bak-db-{Guid.NewGuid():N}.db");
-        var tempArchivePath = fullDestPath + ".tmp";
-
         try
         {
-            progress?.Report(new BackupProgress("Menyalin metadata aplikasi...", 0.1));
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Use SQLite online backup API so WAL/journal state is captured consistently.
-            CopySqliteDatabaseSafely(_databasePath, tempDbCopyPath);
-
             progress?.Report(new BackupProgress("Mengemas profil terisolasi (tanpa cache & cookies perangkat)...", 0.25));
             long estimatedPlainBytes = 0;
 
@@ -124,8 +128,8 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
                 AddFileToZip(zip, tempDbCopyPath, DbEntryName);
                 estimatedPlainBytes += new FileInfo(tempDbCopyPath).Length;
 
-                // Export unwrapped 32-byte vault key in memory into the passphrase-encrypted archive
-                // so VaultCredentials remain decryptable after cross-device restore (REQ-011, SEC-02).
+                // Export vault master key encrypted with a passphrase-derived AES-256-GCM key so
+                // raw key material NEVER touches temporary disk files, while remaining portable across devices (REQ-011, SEC-02).
                 if (_dataProtector is not null && File.Exists(_vaultKeyPath))
                 {
                     var wrappedVaultKey = File.ReadAllBytes(_vaultKeyPath);
@@ -134,10 +138,14 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
                     {
                         if (rawVaultKey.Length == VaultKeyBytes)
                         {
-                            var keyEntry = zip.CreateEntry(VaultKeyEntryName, CompressionLevel.NoCompression);
+                            var encryptedKeyBlob = WrapVaultKeyForArchive(
+                                rawVaultKey,
+                                passphrase,
+                                _kdfIterationsOverride ?? BackupLimits.Pbkdf2Iterations);
+                            var keyEntry = zip.CreateEntry(EncryptedVaultKeyEntryName, CompressionLevel.NoCompression);
                             using var keyStream = keyEntry.Open();
-                            keyStream.Write(rawVaultKey, 0, rawVaultKey.Length);
-                            estimatedPlainBytes += rawVaultKey.Length;
+                            keyStream.Write(encryptedKeyBlob, 0, encryptedKeyBlob.Length);
+                            estimatedPlainBytes += encryptedKeyBlob.Length;
                         }
                     }
                     finally
@@ -304,7 +312,13 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
             }
 
             progress?.Report(new BackupProgress("Mengekstrak ke folder staging aman...", 0.85));
-            var extractedCount = ExtractZipSafelyToStaging(tempDecryptedZip, stagingDir, _dataProtector, cancellationToken);
+            var extractedCount = ExtractZipSafelyToStaging(
+                tempDecryptedZip,
+                stagingDir,
+                _dataProtector,
+                passphrase,
+                _kdfIterationsOverride ?? BackupLimits.Pbkdf2Iterations,
+                cancellationToken);
 
             var stagedDb = Path.Combine(stagingDir, "data", "switchly-next.db");
             if (!File.Exists(stagedDb))
@@ -324,6 +338,16 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
             var tempMarkerPath = markerPath + ".tmp";
             await File.WriteAllTextAsync(tempMarkerPath, JsonSerializer.Serialize(marker), cancellationToken);
             File.Move(tempMarkerPath, markerPath, overwrite: true);
+
+            // Reclaim obsolete prior RestoreStaging directories once the new marker is committed.
+            var currentStagingFull = Path.GetFullPath(stagingDir);
+            foreach (var oldDir in Directory.EnumerateDirectories(stagingRoot))
+            {
+                if (!string.Equals(Path.GetFullPath(oldDir), currentStagingFull, StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteDirectory(oldDir);
+                }
+            }
 
             succeeded = true;
             progress?.Report(new BackupProgress("Staging pemulihan siap. Restart aplikasi untuk menerapkan.", 1.0));
@@ -437,6 +461,8 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
         string zipPath,
         string stagingDir,
         ILocalDataProtector? dataProtector,
+        string passphrase,
+        int kdfIterations,
         CancellationToken cancellationToken)
     {
         var stagingFull = Path.GetFullPath(stagingDir);
@@ -476,27 +502,35 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
             var normalizedSlash = entry.FullName.Replace('\\', '/');
 
             // Re-wrap portable vault master key in memory using target device's DPAPI (never write raw key to disk).
-            if (string.Equals(normalizedSlash, VaultKeyEntryName, StringComparison.OrdinalIgnoreCase))
+            var isEncryptedKeyEntry = string.Equals(normalizedSlash, EncryptedVaultKeyEntryName, StringComparison.OrdinalIgnoreCase);
+            var isLegacyKeyEntry = string.Equals(normalizedSlash, LegacyVaultKeyEntryName, StringComparison.OrdinalIgnoreCase);
+            if (isEncryptedKeyEntry || isLegacyKeyEntry)
             {
                 if (dataProtector is not null)
                 {
                     using var keyStream = entry.Open();
-                    var rawKey = new byte[VaultKeyBytes + 1];
+                    var expectedLen = isEncryptedKeyEntry ? WrappedVaultKeyTotalBytes : VaultKeyBytes;
+                    var keyBuffer = new byte[expectedLen + 1];
                     var totalKeyRead = 0;
                     int r;
-                    while ((r = keyStream.Read(rawKey, totalKeyRead, rawKey.Length - totalKeyRead)) > 0)
+                    while ((r = keyStream.Read(keyBuffer, totalKeyRead, keyBuffer.Length - totalKeyRead)) > 0)
                     {
                         totalKeyRead += r;
                     }
 
+                    byte[]? rawKey = null;
                     try
                     {
-                        if (totalKeyRead != VaultKeyBytes)
+                        if (totalKeyRead != expectedLen)
                         {
                             throw new CryptographicException("Kunci Password Vault di dalam arsip backup tidak valid.");
                         }
 
-                        var rewrapped = dataProtector.Protect(rawKey.AsSpan(0, VaultKeyBytes), PasswordVaultService.VaultMasterKeyEntropy);
+                        rawKey = isEncryptedKeyEntry
+                            ? UnwrapVaultKeyFromArchive(keyBuffer.AsSpan(0, expectedLen), passphrase, kdfIterations)
+                            : keyBuffer.AsSpan(0, VaultKeyBytes).ToArray();
+
+                        var rewrapped = dataProtector.Protect(rawKey, PasswordVaultService.VaultMasterKeyEntropy);
                         var stagedKeyPath = Path.Combine(stagingFull, "data", PasswordVaultService.VaultKeyFileName);
                         Directory.CreateDirectory(Path.GetDirectoryName(stagedKeyPath)!);
                         File.WriteAllBytes(stagedKeyPath, rewrapped);
@@ -504,7 +538,11 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
                     }
                     finally
                     {
-                        CryptographicOperations.ZeroMemory(rawKey);
+                        CryptographicOperations.ZeroMemory(keyBuffer);
+                        if (rawKey is not null)
+                        {
+                            CryptographicOperations.ZeroMemory(rawKey);
+                        }
                     }
                 }
 
@@ -582,6 +620,70 @@ public sealed class PortableBackupRestoreService : IBackupRestoreService
         }
         catch (UnauthorizedAccessException)
         {
+        }
+    }
+
+    private static byte[] WrapVaultKeyForArchive(ReadOnlySpan<byte> rawKey, string passphrase, int kdfIterations)
+    {
+        var salt = RandomNumberGenerator.GetBytes(VaultKeyWrapSaltBytes);
+        var nonce = RandomNumberGenerator.GetBytes(VaultKeyWrapNonceBytes);
+        var tag = new byte[VaultKeyWrapTagBytes];
+        var ciphertext = new byte[VaultKeyBytes];
+        var passBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
+        var kek = new byte[32];
+
+        try
+        {
+            Rfc2898DeriveBytes.Pbkdf2(passBytes, salt, kek, kdfIterations, HashAlgorithmName.SHA256);
+            using var aes = new AesGcm(kek, VaultKeyWrapTagBytes);
+            aes.Encrypt(nonce, rawKey, ciphertext, tag, "switchly-vault-key-v1"u8);
+
+            var blob = new byte[WrappedVaultKeyTotalBytes];
+            Buffer.BlockCopy(salt, 0, blob, 0, VaultKeyWrapSaltBytes);
+            Buffer.BlockCopy(nonce, 0, blob, VaultKeyWrapSaltBytes, VaultKeyWrapNonceBytes);
+            Buffer.BlockCopy(tag, 0, blob, VaultKeyWrapSaltBytes + VaultKeyWrapNonceBytes, VaultKeyWrapTagBytes);
+            Buffer.BlockCopy(ciphertext, 0, blob, VaultKeyWrapSaltBytes + VaultKeyWrapNonceBytes + VaultKeyWrapTagBytes, VaultKeyBytes);
+            return blob;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(passBytes);
+            CryptographicOperations.ZeroMemory(kek);
+        }
+    }
+
+    private static byte[] UnwrapVaultKeyFromArchive(ReadOnlySpan<byte> wrapped, string passphrase, int kdfIterations)
+    {
+        if (wrapped.Length != WrappedVaultKeyTotalBytes)
+        {
+            throw new CryptographicException("Kunci Password Vault terenkripsi tidak valid.");
+        }
+
+        var salt = wrapped.Slice(0, VaultKeyWrapSaltBytes);
+        var nonce = wrapped.Slice(VaultKeyWrapSaltBytes, VaultKeyWrapNonceBytes);
+        var tag = wrapped.Slice(VaultKeyWrapSaltBytes + VaultKeyWrapNonceBytes, VaultKeyWrapTagBytes);
+        var ciphertext = wrapped.Slice(VaultKeyWrapSaltBytes + VaultKeyWrapNonceBytes + VaultKeyWrapTagBytes, VaultKeyBytes);
+
+        var passBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
+        var kek = new byte[32];
+        var plaintext = new byte[VaultKeyBytes];
+
+        try
+        {
+            Rfc2898DeriveBytes.Pbkdf2(passBytes, salt, kek, kdfIterations, HashAlgorithmName.SHA256);
+            using var aes = new AesGcm(kek, VaultKeyWrapTagBytes);
+            aes.Decrypt(nonce, ciphertext, tag, plaintext, "switchly-vault-key-v1"u8);
+            return plaintext;
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+            throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(passBytes);
+            CryptographicOperations.ZeroMemory(kek);
         }
     }
 

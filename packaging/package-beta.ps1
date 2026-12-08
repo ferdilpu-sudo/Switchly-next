@@ -1,6 +1,6 @@
 param(
     [string]$Version = "2.0.8",
-    [switch]$SelfContained
+    [bool]$SelfContained = $true
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,7 +10,10 @@ $projectPath = Join-Path $repoRoot "src\Switchly.App\Switchly.App.csproj"
 $publishDir = Join-Path $repoRoot "artifacts\publish\win-x64"
 $releaseDir = Join-Path $repoRoot "artifacts\release"
 
-Write-Host "==> Packaging Switchly $Version (win-x64, SelfContained=$($SelfContained.IsPresent))" -ForegroundColor Cyan
+$verParts = $Version.Split('.')
+$ver4 = if ($verParts.Count -ge 4) { $Version } elseif ($verParts.Count -eq 3) { "$Version.0" } else { "$Version.0.0" }
+
+Write-Host "==> Packaging Switchly $Version (win-x64, SelfContained=$SelfContained, FileVersion=$ver4)" -ForegroundColor Cyan
 
 if (Test-Path $publishDir) {
     Remove-Item -Path $publishDir -Recurse -Force
@@ -18,13 +21,15 @@ if (Test-Path $publishDir) {
 New-Item -ItemType Directory -Path $publishDir -Force | Out-Null
 New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
 
-$scFlag = if ($SelfContained.IsPresent) { "true" } else { "false" }
+$scFlag = if ($SelfContained) { "true" } else { "false" }
 
 dotnet publish $projectPath `
     -c Release `
     -r win-x64 `
     --self-contained $scFlag `
     -p:Version=$Version `
+    -p:AssemblyVersion=$ver4 `
+    -p:FileVersion=$ver4 `
     -p:DebugType=none `
     -p:DebugSymbols=false `
     -p:ContinuousIntegrationBuild=true `

@@ -14,6 +14,7 @@ public enum BrowserShortcutCommand
     ResetZoom,
     QuickSearch,
     FindInPage,
+    ToggleSidebar,
 }
 
 /// <summary>Hosts a browser tab/surface bound to an isolated profile context (REQ-005, REQ-006).</summary>

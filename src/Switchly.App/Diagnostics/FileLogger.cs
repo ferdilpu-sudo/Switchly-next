@@ -23,15 +23,24 @@ public sealed class FileLoggerProvider : ILoggerProvider
         var date = DateTime.Now.ToString("yyyyMMdd");
         lock (_lock)
         {
-            if (_writer is null || _writerDate != date)
+            try
             {
-                _writer?.Dispose();
-                Directory.CreateDirectory(_directory);
-                var path = Path.Combine(_directory, $"switchly-{date}.log");
-                _writer = new StreamWriter(path, append: true) { AutoFlush = true };
-                _writerDate = date;
+                if (_writer is null || _writerDate != date)
+                {
+                    _writer?.Dispose();
+                    Directory.CreateDirectory(_directory);
+                    var path = Path.Combine(_directory, $"switchly-{date}.log");
+                    var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                    _writer = new StreamWriter(stream) { AutoFlush = true };
+                    _writerDate = date;
+                }
+
+                _writer.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{category}] {message}");
             }
-            _writer.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{category}] {message}");
+            catch
+            {
+                // Never crash callers if the local log file is transiently locked or disk is full.
+            }
         }
     }
 

@@ -55,4 +55,8 @@ public sealed class BrowserTabItemViewModel : ViewModelBase
         get => _crashReason;
         set => SetProperty(ref _crashReason, value);
     }
+
+    public bool IsClosed { get; set; }
+
+    public int ZoomPercent { get; set; } = 100;
 }

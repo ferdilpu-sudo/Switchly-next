@@ -340,6 +340,98 @@ public sealed class SecurityAndBackupIntegrationTests : IDisposable
         return ms.ToArray();
     }
 
+    [Fact]
+    public void PendingRestoreApplier_PreservesLiveProfiles_WhenLiveProfilesMoveFails()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"switchly-restore-lock-{Guid.NewGuid():N}");
+        try
+        {
+            var dataDir = Path.Combine(tempRoot, "Data");
+            var liveProfilesDir = Path.Combine(tempRoot, "Profiles");
+            var profileA = Path.Combine(liveProfilesDir, Guid.NewGuid().ToString("N"));
+            var stagingName = Guid.NewGuid().ToString("N");
+            var stagingDir = Path.Combine(tempRoot, "RestoreStaging", stagingName);
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(profileA);
+            Directory.CreateDirectory(Path.Combine(stagingDir, "data"));
+
+            var liveDb = Path.Combine(dataDir, "switchly-next.db");
+            var liveWal = liveDb + "-wal";
+            var unlockedFile = Path.Combine(profileA, "important-session.dat");
+            var lockedFile = Path.Combine(profileA, "locked.dat");
+            File.WriteAllText(liveDb, "live-db-bytes");
+            File.WriteAllText(liveWal, "live-wal-bytes");
+            File.WriteAllText(unlockedFile, "keep-me-intact");
+            File.WriteAllText(lockedFile, "held-open");
+            File.WriteAllText(Path.Combine(stagingDir, "data", "switchly-next.db"), "staged-db");
+
+            var marker = new PendingRestoreMarker(stagingName, 1, DateTimeOffset.UtcNow);
+            File.WriteAllText(PendingRestoreApplier.GetMarkerPath(tempRoot), System.Text.Json.JsonSerializer.Serialize(marker));
+
+            using (var lockStream = new FileStream(lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.ThrowsAny<IOException>(() => PendingRestoreApplier.ApplyPendingRestoreIfAny(tempRoot));
+            }
+
+            // Live DB, WAL, and unlocked profile data MUST still be intact after rollback (BUG-15).
+            Assert.Equal("live-db-bytes", File.ReadAllText(liveDb));
+            Assert.Equal("live-wal-bytes", File.ReadAllText(liveWal));
+            Assert.True(File.Exists(unlockedFile));
+            Assert.Equal("keep-me-intact", File.ReadAllText(unlockedFile));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void PendingRestoreApplier_ClearsStalePendingProfileDeletes_OnCommit()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"switchly-restore-pendingdel-{Guid.NewGuid():N}");
+        try
+        {
+            var dataDir = Path.Combine(tempRoot, "Data");
+            var liveProfilesDir = Path.Combine(tempRoot, "Profiles");
+            var restoredGuid = Guid.NewGuid().ToString("N");
+            var stagingName = Guid.NewGuid().ToString("N");
+            var stagingDir = Path.Combine(tempRoot, "RestoreStaging", stagingName);
+            var stagedProfileDir = Path.Combine(stagingDir, "profiles", restoredGuid);
+
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(liveProfilesDir);
+            Directory.CreateDirectory(Path.Combine(stagingDir, "data"));
+            Directory.CreateDirectory(stagedProfileDir);
+
+            File.WriteAllText(Path.Combine(dataDir, "switchly-next.db"), "old-db");
+            File.WriteAllText(Path.Combine(dataDir, "pending-profile-deletes.txt"), restoredGuid + Environment.NewLine);
+            File.WriteAllText(Path.Combine(stagingDir, "data", "switchly-next.db"), "restored-db");
+            File.WriteAllText(Path.Combine(stagedProfileDir, "prefs.json"), "{\"ok\":true}");
+
+            var marker = new PendingRestoreMarker(stagingName, 1, DateTimeOffset.UtcNow);
+            File.WriteAllText(PendingRestoreApplier.GetMarkerPath(tempRoot), System.Text.Json.JsonSerializer.Serialize(marker));
+
+            Assert.True(PendingRestoreApplier.ApplyPendingRestoreIfAny(tempRoot));
+
+            // Subsequent ProcessPendingDeletes() must NOT delete the freshly restored profile (BUG-16).
+            var storage = new LocalProfileStorageDirectory(liveProfilesDir, dataDir);
+            storage.ProcessPendingDeletes();
+
+            Assert.False(File.Exists(Path.Combine(dataDir, "pending-profile-deletes.txt")));
+            Assert.True(File.Exists(Path.Combine(liveProfilesDir, restoredGuid, "prefs.json")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
     private sealed class AlwaysFailingProtector : ILocalDataProtector
     {
         public byte[] Protect(ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> entropy = default)

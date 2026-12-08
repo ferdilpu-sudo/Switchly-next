@@ -46,7 +46,17 @@ public sealed class SubscriptionMutationService(
             return;
         }
 
-        var baseline = subscription.CurrentPeriodEnd > now && !subscription.IsPermanent
+        // Never downgrade or erase an active Creator Permanent license if a non-permanent order arrives.
+        if (subscription.IsPermanent
+            && string.Equals(subscription.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+        {
+            subscription.UpdatedAt = now;
+            return;
+        }
+
+        // Only stack onto remaining period when the existing subscription is ACTIVE (never resurrect REVIEW/refunded time).
+        var isCurrentlyActive = string.Equals(subscription.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase);
+        var baseline = isCurrentlyActive && subscription.CurrentPeriodEnd > now && !subscription.IsPermanent
             ? DateTimeOffset.FromUnixTimeSeconds(subscription.CurrentPeriodEnd)
             : DateTimeOffset.FromUnixTimeSeconds(now);
 

@@ -269,8 +269,15 @@ public sealed class PasswordVaultService : IPasswordVaultService
             var existingMap = new Dictionary<(string Origin, string Username), VaultCredential>();
             foreach (var rec in existingRecords)
             {
-                var dec = DecryptPayload(rec, key);
-                existingMap[(rec.Origin, dec.Username.ToLowerInvariant())] = rec;
+                try
+                {
+                    var dec = DecryptPayload(rec, key);
+                    existingMap[(rec.Origin, dec.Username.ToLowerInvariant())] = rec;
+                }
+                catch (CryptographicException)
+                {
+                    // Ignore unreadable legacy/corrupted rows during CSV deduplication.
+                }
             }
 
             var maxRowIndex = Math.Min(rows.Count, MaxCsvRows + 1);

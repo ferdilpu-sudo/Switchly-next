@@ -697,6 +697,8 @@ public sealed class WorkspaceViewModel : ViewModelBase
         private set => SetProperty(ref _footerRamSummary, value);
     }
 
+    private int _resourceRefreshInFlight;
+
     public void RefreshResourceUsage()
     {
         var activeSessions = _sessionManager.GetActiveSessions();
@@ -710,11 +712,54 @@ public sealed class WorkspaceViewModel : ViewModelBase
             }
         }
 
-        var snapshot = _resourceMonitor.CaptureSnapshot(_totalSavedCount, _activeProfileCount);
-        var assessment = ResourcePressureEvaluator.Evaluate(snapshot);
+        FooterProfileSummary = $"Profil: {_totalSavedCount}  •  Aktif: {_activeProfileCount}";
+        OnPropertyChanged(nameof(HasActiveSessions));
+        OnPropertyChanged(nameof(HasSingleActiveSession));
+        OnPropertyChanged(nameof(HasBackgroundSessions));
+
+        if (Interlocked.CompareExchange(ref _resourceRefreshInFlight, 1, 0) == 0)
+        {
+            var totalSaved = _totalSavedCount;
+            var activeCount = _activeProfileCount;
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var snapshot = _resourceMonitor.CaptureSnapshot(totalSaved, activeCount);
+                    var assessment = ResourcePressureEvaluator.Evaluate(snapshot);
+                    var dispatcher = System.Windows.Application.Current?.Dispatcher;
+                    if (dispatcher is not null && !dispatcher.HasShutdownStarted)
+                    {
+                        dispatcher.BeginInvoke(() => ApplyResourceSnapshot(snapshot, assessment));
+                    }
+                    else
+                    {
+                        ApplyResourceSnapshot(snapshot, assessment);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Background resource usage capture failed.");
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _resourceRefreshInFlight, 0);
+                }
+            });
+        }
+
+        if (AutoSleepEnabled && !_autoSleepSweepRunning)
+        {
+            _ = TryAutoSleepIdleProfilesAsync();
+        }
+    }
+
+    private void ApplyResourceSnapshot(
+        Switchly.Domain.Diagnostics.ResourceSnapshot snapshot,
+        Switchly.Domain.Diagnostics.ResourceAssessment assessment)
+    {
         var appMb = Math.Max(0, snapshot.AppWorkingSetBytes) / (1024.0 * 1024.0);
         ResourceStatusText = assessment.StatusSummary;
-        FooterProfileSummary = $"Profil: {_totalSavedCount}  •  Aktif: {_activeProfileCount}";
         FooterRamSummary = $"RAM App: {appMb:F0} MB  •  Sistem: {snapshot.SystemMemoryLoadPercent}%";
 
         if (string.IsNullOrWhiteSpace(assessment.NonModalWarningMessage))
@@ -724,14 +769,6 @@ public sealed class WorkspaceViewModel : ViewModelBase
 
         MemoryWarningMessage = assessment.NonModalWarningMessage;
         OnPropertyChanged(nameof(HasMemoryWarning));
-        OnPropertyChanged(nameof(HasActiveSessions));
-        OnPropertyChanged(nameof(HasSingleActiveSession));
-        OnPropertyChanged(nameof(HasBackgroundSessions));
-
-        if (AutoSleepEnabled && !_autoSleepSweepRunning)
-        {
-            _ = TryAutoSleepIdleProfilesAsync();
-        }
     }
 
     public async Task CloseBackgroundSessionsAsync()
@@ -1238,7 +1275,13 @@ public sealed class WorkspaceViewModel : ViewModelBase
         {
             using var scope = _scopeFactory.CreateScope();
             var groupService = scope.ServiceProvider.GetRequiredService<IGroupService>();
-            var op = System.Windows.Application.Current.Dispatcher.InvokeAsync(
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher is null || dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            var op = dispatcher.InvokeAsync(
                 () => ReloadGroupCollectionsAsync(groupService));
             await await op;
         }
@@ -1381,12 +1424,12 @@ public sealed class WorkspaceViewModel : ViewModelBase
     private void OnSessionStateChanged(ProfileSessionSnapshot snapshot)
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        if (dispatcher is null)
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
         {
             return;
         }
 
-        dispatcher.Invoke(() =>
+        void Apply()
         {
             var item = VisibleProfiles.FirstOrDefault(p => p.ProfileId == snapshot.ProfileId);
             if (item is not null)
@@ -1399,6 +1442,15 @@ public sealed class WorkspaceViewModel : ViewModelBase
             OnPropertyChanged(nameof(ResourceStatusText));
             OnPropertyChanged(nameof(HasActiveSessions));
             OnPropertyChanged(nameof(HasBackgroundSessions));
-        });
+        }
+
+        if (dispatcher.CheckAccess())
+        {
+            Apply();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(Apply);
+        }
     }
 }

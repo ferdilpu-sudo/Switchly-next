@@ -286,7 +286,7 @@
 
         <!-- Native Browser Surface + Non-Airspace-Clipped Popup Overlays -->
         <Grid>
-            <ContentControl x:Name="BrowserContainer"/>
+            <Grid x:Name="BrowserContainer"/>
 
             <!-- Non-Blocking Initial Page Loading Indicator -->
             <Popup x:Name="InitialLoadingPopup"
@@ -317,16 +317,25 @@
                             <Path.RenderTransform>
                                 <RotateTransform Angle="0"/>
                             </Path.RenderTransform>
-                            <Path.Triggers>
-                                <EventTrigger RoutedEvent="Loaded">
-                                    <BeginStoryboard>
-                                        <Storyboard RepeatBehavior="Forever">
-                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                                                             From="0" To="360" Duration="0:0:0.85"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </EventTrigger>
-                            </Path.Triggers>
+                            <Path.Style>
+                                <Style TargetType="Path">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOpen, ElementName=InitialLoadingPopup}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard x:Name="InitialSpinnerStoryboard">
+                                                    <Storyboard RepeatBehavior="Forever">
+                                                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                         From="0" To="360" Duration="0:0:0.85"/>
+                                                    </Storyboard>
+                                                </BeginStoryboard>
+                                            </DataTrigger.EnterActions>
+                                            <DataTrigger.ExitActions>
+                                                <StopStoryboard BeginStoryboardName="InitialSpinnerStoryboard"/>
+                                            </DataTrigger.ExitActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
                         </Path>
                         <TextBlock Text="Memuat halaman..." FontSize="12.5" FontWeight="Medium"
                                    Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>

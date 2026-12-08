@@ -97,25 +97,40 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         }
     }
 
+    private IBrowser? TryGetLiveBrowser()
+    {
+        if (_disposed || _browser.IsDisposed)
+        {
+            return null;
+        }
+
+        try
+        {
+            var browser = _browser.GetBrowser();
+            return browser is { IsDisposed: false } ? browser : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private void ApplySurfaceVisibilityState()
     {
         try
         {
-            if (!_disposed && _browser.IsBrowserInitialized)
+            var host = TryGetLiveBrowser()?.GetHost();
+            if (host is not null)
             {
-                var host = _browser.GetBrowserHost();
-                if (host is not null)
+                var hwnd = host.GetWindowHandle();
+                if (hwnd != IntPtr.Zero)
                 {
-                    var hwnd = host.GetWindowHandle();
-                    if (hwnd != IntPtr.Zero)
-                    {
-                        ShowWindowAsync(hwnd, _isSurfaceActive ? SwShowNa : SwHide);
-                    }
+                    ShowWindowAsync(hwnd, _isSurfaceActive ? SwShowNa : SwHide);
+                }
 
-                    if (_isSurfaceActive)
-                    {
-                        host.Invalidate(PaintElementType.View);
-                    }
+                if (_isSurfaceActive)
+                {
+                    host.Invalidate(PaintElementType.View);
                 }
             }
         }
@@ -128,15 +143,15 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
 
-    public bool CanGoBack => _browser.CanGoBack;
+    public bool CanGoBack => !_disposed && !_browser.IsDisposed && (TryGetLiveBrowser()?.CanGoBack ?? false);
 
-    public bool CanGoForward => _browser.CanGoForward;
+    public bool CanGoForward => !_disposed && !_browser.IsDisposed && (TryGetLiveBrowser()?.CanGoForward ?? false);
 
-    public bool IsLoading => _browser.IsLoading;
+    public bool IsLoading => !_disposed && !_browser.IsDisposed && (TryGetLiveBrowser()?.IsLoading ?? false);
 
-    public string? Address => _browser.Address;
+    public string? Address => _disposed || _browser.IsDisposed ? null : _browser.Address;
 
-    public string? Title => _browser.Title;
+    public string? Title => _disposed || _browser.IsDisposed ? null : _browser.Title;
 
     public event Action<string>? AddressChanged;
 
@@ -160,100 +175,182 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
 
     public void Navigate(string url)
     {
-        if (_disposed || !BrowserUrlPolicy.IsAllowedNavigationUrl(url))
+        if (_disposed || _browser.IsDisposed || !BrowserUrlPolicy.IsAllowedNavigationUrl(url))
         {
             return;
         }
 
-        _browser.Load(url);
+        if (TryGetLiveBrowser() is { } liveBrowser)
+        {
+            try
+            {
+                using var mainFrame = liveBrowser.MainFrame;
+                if (mainFrame is { IsDisposed: false })
+                {
+                    mainFrame.LoadUrl(url);
+                    return;
+                }
+
+                // After a renderer crash, MainFrame may be null; Reload() revives the renderer process safely.
+                liveBrowser.Reload();
+                return;
+            }
+            catch
+            {
+                return;
+            }
+        }
+
+        try
+        {
+            if (!_browser.IsBrowserInitialized)
+            {
+                _browser.Address = url;
+            }
+        }
+        catch
+        {
+        }
     }
 
     public void GoBack()
     {
-        if (!_disposed && _browser.IsBrowserInitialized && _browser.CanGoBack)
+        try
         {
-            _browser.Back();
+            if (TryGetLiveBrowser() is { CanGoBack: true } liveBrowser)
+            {
+                liveBrowser.GoBack();
+            }
+        }
+        catch
+        {
         }
     }
 
     public void GoForward()
     {
-        if (!_disposed && _browser.IsBrowserInitialized && _browser.CanGoForward)
+        try
         {
-            _browser.Forward();
+            if (TryGetLiveBrowser() is { CanGoForward: true } liveBrowser)
+            {
+                liveBrowser.GoForward();
+            }
+        }
+        catch
+        {
         }
     }
 
     public void Reload()
     {
-        if (!_disposed && _browser.IsBrowserInitialized)
+        try
         {
-            _browser.Reload();
+            TryGetLiveBrowser()?.Reload();
+        }
+        catch
+        {
         }
     }
 
     public void Stop()
     {
-        if (!_disposed && _browser.IsBrowserInitialized)
+        try
         {
-            _browser.Stop();
+            TryGetLiveBrowser()?.StopLoad();
+        }
+        catch
+        {
         }
     }
 
     public void ZoomIn()
     {
-        if (_disposed || !_browser.IsBrowserInitialized)
+        var host = TryGetLiveBrowser()?.GetHost();
+        if (host is null)
         {
             return;
         }
 
         _zoomLevel = Math.Min(MaxZoomLevel, _zoomLevel + ZoomStep);
-        _browser.SetZoomLevel(_zoomLevel);
+        try
+        {
+            host.SetZoomLevel(_zoomLevel);
+        }
+        catch
+        {
+            return;
+        }
+
         ZoomPercentChanged?.Invoke(CalculateZoomPercent(_zoomLevel));
     }
 
     public void ZoomOut()
     {
-        if (_disposed || !_browser.IsBrowserInitialized)
+        var host = TryGetLiveBrowser()?.GetHost();
+        if (host is null)
         {
             return;
         }
 
         _zoomLevel = Math.Max(MinZoomLevel, _zoomLevel - ZoomStep);
-        _browser.SetZoomLevel(_zoomLevel);
+        try
+        {
+            host.SetZoomLevel(_zoomLevel);
+        }
+        catch
+        {
+            return;
+        }
+
         ZoomPercentChanged?.Invoke(CalculateZoomPercent(_zoomLevel));
     }
 
     public void ResetZoom()
     {
-        if (_disposed || !_browser.IsBrowserInitialized)
+        var host = TryGetLiveBrowser()?.GetHost();
+        if (host is null)
         {
             return;
         }
 
         _zoomLevel = 0.0;
-        _browser.SetZoomLevel(_zoomLevel);
+        try
+        {
+            host.SetZoomLevel(_zoomLevel);
+        }
+        catch
+        {
+            return;
+        }
+
         ZoomPercentChanged?.Invoke(100);
     }
 
     public void Find(string searchText, bool forward, bool matchCase, bool findNext)
     {
-        if (_disposed || !_browser.IsBrowserInitialized || string.IsNullOrEmpty(searchText))
+        if (string.IsNullOrEmpty(searchText))
         {
             return;
         }
 
-        _browser.Find(searchText, forward, matchCase, findNext);
+        try
+        {
+            TryGetLiveBrowser()?.GetHost()?.Find(searchText, forward, matchCase, findNext);
+        }
+        catch
+        {
+        }
     }
 
     public void StopFinding(bool clearSelection)
     {
-        if (_disposed || !_browser.IsBrowserInitialized)
+        try
         {
-            return;
+            TryGetLiveBrowser()?.GetHost()?.StopFinding(clearSelection);
         }
-
-        _browser.StopFinding(clearSelection);
+        catch
+        {
+        }
     }
 
     private static int CalculateZoomPercent(double zoomLevel)
@@ -352,12 +449,23 @@ internal sealed class CefWpfWindowHost : IWpfBrowserWindowHost
         }
 
         _disposed = true;
+        AddressChanged = null;
+        TitleChanged = null;
+        LoadingStateChanged = null;
+        NewTabRequested = null;
+        DownloadUpdated = null;
+        RendererCrashed = null;
+        ShortcutPressed = null;
+        StatusMessageChanged = null;
+        ZoomPercentChanged = null;
+        FullscreenModeChanged = null;
+
         _lifeSpanHandler.CloseAllPopups();
         try
         {
-            if (_browser.IsBrowserInitialized)
+            if (!_browser.IsDisposed && _browser.IsBrowserInitialized)
             {
-                _browser.CloseDevTools();
+                _browser.GetBrowser()?.GetHost()?.CloseDevTools();
             }
         }
         catch

@@ -8,6 +8,7 @@ namespace Switchly.Licensing.Api.Licensing;
 public sealed class EntitlementSigner : IDisposable
 {
     private readonly ECDsa _key;
+    private readonly object _signGate = new();
 
     public EntitlementSigner(
         IOptions<EntitlementSigningOptions> options,
@@ -34,7 +35,12 @@ public sealed class EntitlementSigner : IDisposable
     public SignedEntitlement Sign(EntitlementPayload payload)
     {
         var json = JsonSerializer.SerializeToUtf8Bytes(payload);
-        var signature = _key.SignData(json, HashAlgorithmName.SHA256);
+        byte[] signature;
+        lock (_signGate)
+        {
+            signature = _key.SignData(json, HashAlgorithmName.SHA256);
+        }
+
         var token =
             $"{Hashing.Base64UrlEncode(json)}.{Hashing.Base64UrlEncode(signature)}";
         return new SignedEntitlement(
@@ -46,8 +52,13 @@ public sealed class EntitlementSigner : IDisposable
             payload.SubscriptionPeriodEnd);
     }
 
-    public string ExportPublicKeyPem() =>
-        _key.ExportSubjectPublicKeyInfoPem();
+    public string ExportPublicKeyPem()
+    {
+        lock (_signGate)
+        {
+            return _key.ExportSubjectPublicKeyInfoPem();
+        }
+    }
 
     public static bool Verify(
         string token,

@@ -105,6 +105,11 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnWorkspaceLoaded(object sender, RoutedEventArgs e)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         AttachOwnerWindow(Window.GetWindow(this));
         SyncPopupVisibility();
     }
@@ -257,6 +262,8 @@ public partial class BrowserWorkspaceView : UserControl
 
     public Guid WindowId { get; } = Guid.NewGuid();
 
+    public bool IsDisposed => _disposed;
+
     public event Action<string>? ActiveTitleChanged;
 
     public event Action<bool>? FullscreenModeChanged;
@@ -280,7 +287,7 @@ public partial class BrowserWorkspaceView : UserControl
     public IReadOnlyList<TabSnapshotInput> CaptureOpenTabs()
         => _tabs.Select(t => new TabSnapshotInput(t.Address, t.Title)).ToList();
 
-    public Task AddRestoredTabAsync(string url) => OpenTabAsync(url);
+    public Task AddRestoredTabAsync(string url) => OpenTabAsync(url, selectTab: false);
 
     /// <summary>
     /// Focuses an existing tab matching the target URL's host if one is already open,
@@ -337,25 +344,26 @@ public partial class BrowserWorkspaceView : UserControl
         _hoverStatusMessage = null;
         CloseAllPopups();
         AttachOwnerWindow(null);
-        BrowserContainer.Content = null;
+        BrowserContainer.Children.Clear();
         _activeTab = null;
         _disposed = true;
         foreach (var tab in _tabs.ToList())
         {
+            tab.IsClosed = true;
             _closeTabHostCallback(_profile.ProfileId, tab.Host);
         }
 
         _tabs.Clear();
     }
 
-    private void AttachTab(IWpfBrowserWindowHost host, string initialUrl)
+    private void AttachTab(IWpfBrowserWindowHost host, string initialUrl, bool selectTab = true)
     {
         var tab = new BrowserTabItemViewModel(host, initialUrl);
 
         host.AddressChanged += address => OnTabAddressChanged(tab, address);
         host.TitleChanged += title => Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed)
+            if (_disposed || tab.IsClosed)
             {
                 return;
             }
@@ -370,7 +378,7 @@ public partial class BrowserWorkspaceView : UserControl
         });
         host.LoadingStateChanged += isLoading => Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed)
+            if (_disposed || tab.IsClosed)
             {
                 return;
             }
@@ -393,15 +401,21 @@ public partial class BrowserWorkspaceView : UserControl
         });
         host.NewTabRequested += url => Dispatcher.BeginInvoke(async () =>
         {
-            if (!_disposed)
+            if (!_disposed && !tab.IsClosed)
             {
                 await OpenTabAsync(url);
             }
         });
-        host.DownloadUpdated += evt => _ = HandleDownloadUpdateAsync(evt);
+        host.DownloadUpdated += evt =>
+        {
+            if (!_disposed && !tab.IsClosed)
+            {
+                _ = HandleDownloadUpdateAsync(evt);
+            }
+        };
         host.RendererCrashed += reason => Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed || !_tabs.Contains(tab))
+            if (_disposed || tab.IsClosed || !_tabs.Contains(tab))
             {
                 return;
             }
@@ -416,14 +430,14 @@ public partial class BrowserWorkspaceView : UserControl
         });
         host.ShortcutPressed += cmd => Dispatcher.BeginInvoke(async () =>
         {
-            if (!_disposed)
+            if (!_disposed && !tab.IsClosed && _activeTab == tab)
             {
                 await ExecuteShortcutAsync(cmd);
             }
         });
         host.StatusMessageChanged += message => Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed || _activeTab != tab)
+            if (_disposed || tab.IsClosed || _activeTab != tab)
             {
                 return;
             }
@@ -442,7 +456,13 @@ public partial class BrowserWorkspaceView : UserControl
         });
         host.ZoomPercentChanged += percent => Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed || _activeTab != tab)
+            if (_disposed || tab.IsClosed)
+            {
+                return;
+            }
+
+            tab.ZoomPercent = percent;
+            if (_activeTab != tab)
             {
                 return;
             }
@@ -452,7 +472,7 @@ public partial class BrowserWorkspaceView : UserControl
         });
         host.FullscreenModeChanged += isFullscreen => Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed || _activeTab != tab)
+            if (_disposed || tab.IsClosed || _activeTab != tab)
             {
                 return;
             }
@@ -460,8 +480,18 @@ public partial class BrowserWorkspaceView : UserControl
             SetFullscreenMode(isFullscreen);
         });
 
+        host.Control.Visibility = Visibility.Collapsed;
+        BrowserContainer.Children.Add(host.Control);
         _tabs.Add(tab);
-        TabStrip.SelectedItem = tab;
+
+        if (selectTab || _tabs.Count == 1)
+        {
+            TabStrip.SelectedItem = tab;
+        }
+        else
+        {
+            host.SetSurfaceActive(false);
+        }
     }
 
     private void SetFullscreenMode(bool isFullscreen)
@@ -491,17 +521,31 @@ public partial class BrowserWorkspaceView : UserControl
         FullscreenModeChanged?.Invoke(isFullscreen);
     }
 
-    private async Task OpenTabAsync(string? url = null)
+    private async Task OpenTabAsync(string? url = null, bool selectTab = true)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         try
         {
             var resolvedUrl = string.IsNullOrWhiteSpace(url) ? "about:blank" : url;
             var host = await _createTabHostCallback(_profile.ProfileId, resolvedUrl);
-            AttachTab(host, resolvedUrl);
+            if (_disposed)
+            {
+                _closeTabHostCallback(_profile.ProfileId, host);
+                return;
+            }
+
+            AttachTab(host, resolvedUrl, selectTab);
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Gagal membuka tab baru: {ex.Message}", "Switchly", MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!_disposed)
+            {
+                MessageBox.Show($"Gagal membuka tab baru: {ex.Message}", "Switchly", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 
@@ -513,15 +557,14 @@ public partial class BrowserWorkspaceView : UserControl
             return;
         }
 
+        tab.IsClosed = true;
+
         if (!string.IsNullOrWhiteSpace(tab.Address) && !string.Equals(tab.Address, "about:blank", StringComparison.OrdinalIgnoreCase))
         {
             _recentlyClosedUrls.Push(tab.Address);
         }
 
-        if (ReferenceEquals(BrowserContainer.Content, tab.Host.Control))
-        {
-            BrowserContainer.Content = null;
-        }
+        BrowserContainer.Children.Remove(tab.Host.Control);
 
         if (ReferenceEquals(_activeTab, tab))
         {
@@ -543,7 +586,7 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (TabStrip.SelectedItem is not BrowserTabItemViewModel selected)
+        if (_disposed || TabStrip.SelectedItem is not BrowserTabItemViewModel selected || selected.IsClosed)
         {
             return;
         }
@@ -555,13 +598,21 @@ public partial class BrowserWorkspaceView : UserControl
 
         if (_activeTab is not null && _activeTab != selected)
         {
+            if (FindBar.Visibility == Visibility.Visible)
+            {
+                _activeTab.Host.StopFinding(clearSelection: true);
+            }
+
+            _activeTab.Host.Control.Visibility = Visibility.Collapsed;
             _activeTab.Host.SetSurfaceActive(false);
         }
 
         _activeTab = selected;
+        selected.Host.Control.Visibility = Visibility.Visible;
         selected.Host.SetSurfaceActive(_isWorkspaceVisible);
-        BrowserContainer.Content = selected.Host.Control;
         AddressBox.Text = selected.Address;
+        ZoomBadgeButton.Content = $"{selected.ZoomPercent}%";
+        ZoomBadgeButton.Visibility = selected.ZoomPercent == 100 ? Visibility.Collapsed : Visibility.Visible;
         UpdateSecurityIcon(selected.Address);
         _hoverStatusMessage = null;
         HoverStatusPopup.IsOpen = false;
@@ -617,9 +668,14 @@ public partial class BrowserWorkspaceView : UserControl
 
     private void OnTabAddressChanged(BrowserTabItemViewModel tab, string address)
     {
+        if (_disposed || tab.IsClosed)
+        {
+            return;
+        }
+
         Dispatcher.BeginInvoke(() =>
         {
-            if (_disposed)
+            if (_disposed || tab.IsClosed)
             {
                 return;
             }
@@ -635,9 +691,10 @@ public partial class BrowserWorkspaceView : UserControl
                 UpdateSecurityIcon(address);
                 UpdateNavigationButtons();
             }
+
+            _ = RecordVisitAsync(address, tab.Title);
         });
 
-        _ = RecordVisitAsync(address, tab.Title);
         if (!string.IsNullOrWhiteSpace(address) &&
             (address.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
              address.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
@@ -1100,6 +1157,11 @@ public partial class BrowserWorkspaceView : UserControl
 
         AutofillFlyoutPopup.IsOpen = false;
         await LoadRecentDownloadsAsync();
+        if (_disposed || !IsLoaded || !CanShowOverlayPopups)
+        {
+            return;
+        }
+
         DownloadFlyoutPopup.IsOpen = true;
     }
 
@@ -1202,6 +1264,11 @@ public partial class BrowserWorkspaceView : UserControl
                 ? []
                 : await vault.FindMatchesForUrlAsync(_profile.ProfileId, currentUrl);
 
+            if (_disposed || !IsLoaded || !CanShowOverlayPopups)
+            {
+                return;
+            }
+
             AutofillMatchesList.ItemsSource = matches;
             AutofillMatchesList.Visibility = matches.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             AutofillEmptyHint.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -1212,6 +1279,11 @@ public partial class BrowserWorkspaceView : UserControl
         }
         catch (Exception ex)
         {
+            if (_disposed || !IsLoaded || !CanShowOverlayPopups)
+            {
+                return;
+            }
+
             AutofillMatchesList.Visibility = Visibility.Collapsed;
             AutofillEmptyHint.Visibility = Visibility.Collapsed;
             AutofillFeedbackText.Text = $"Gagal membaca Password Vault: {ex.Message}";
@@ -1388,6 +1460,12 @@ public partial class BrowserWorkspaceView : UserControl
                 break;
             case BrowserShortcutCommand.FindInPage:
                 OpenFindBar();
+                break;
+            case BrowserShortcutCommand.ToggleSidebar:
+                if (Window.GetWindow(this) is MainWindow mainForSidebar)
+                {
+                    mainForSidebar.ToggleSidebarFromBrowser();
+                }
                 break;
             case BrowserShortcutCommand.QuickSearch:
                 var targetMain = Window.GetWindow(this) as MainWindow

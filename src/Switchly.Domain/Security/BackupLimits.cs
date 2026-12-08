@@ -24,6 +24,9 @@ public static class BackupLimits
         "GPUCache",
         "GrShaderCache",
         "DawnCache",
+        "DawnGraphiteCache",
+        "DawnWebGPUCache",
+        "Shared Dictionary",
         "Crashpad",
         "ShaderCache",
         "CacheStorage",
@@ -34,6 +37,8 @@ public static class BackupLimits
     {
         "Cookies",
         "Cookies-journal",
+        "Cookies-wal",
+        "Cookies-shm",
         "Local State",
     };
 }

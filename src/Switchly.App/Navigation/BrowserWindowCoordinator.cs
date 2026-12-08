@@ -32,6 +32,7 @@ public sealed class BrowserWindowCoordinator
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BrowserWindowCoordinator> _logger;
     private readonly Dictionary<WorkspaceKey, BrowserWorkspaceView> _dockedWorkspaces = [];
+    private readonly Dictionary<WorkspaceKey, Task> _inFlightDockedOpens = [];
     private readonly Dictionary<Guid, List<BrowserWindow>> _openWindows = [];
     private WorkspaceKey? _activeDockedKey;
     private bool _suppressWindowClosePersist;
@@ -196,6 +197,38 @@ public sealed class BrowserWindowCoordinator
             return;
         }
 
+        if (_inFlightDockedOpens.TryGetValue(key, out var inFlightOpen))
+        {
+            await inFlightOpen;
+            if (_dockedWorkspaces.TryGetValue(key, out var createdDocked))
+            {
+                UpdateActiveDockedKey(key);
+                ActiveDockedWorkspaceChanged?.Invoke(createdDocked);
+                DockedWorkspacesChanged?.Invoke();
+            }
+
+            return;
+        }
+
+        var openTask = OpenDockedWorkspaceCoreAsync(profile, key, isWebSpace, workspaceGroupName, targetUrl);
+        _inFlightDockedOpens[key] = openTask;
+        try
+        {
+            await openTask;
+        }
+        finally
+        {
+            _inFlightDockedOpens.Remove(key);
+        }
+    }
+
+    private async Task OpenDockedWorkspaceCoreAsync(
+        BrowserProfile profile,
+        WorkspaceKey key,
+        bool isWebSpace,
+        string? workspaceGroupName,
+        string? targetUrl)
+    {
         List<string> urlsToOpen;
         if (isWebSpace)
         {
@@ -232,6 +265,11 @@ public sealed class BrowserWindowCoordinator
 
         for (var i = 1; i < urlsToOpen.Count; i++)
         {
+            if (workspace.IsDisposed)
+            {
+                break;
+            }
+
             await workspace.AddRestoredTabAsync(urlsToOpen[i]);
         }
     }
@@ -268,6 +306,11 @@ public sealed class BrowserWindowCoordinator
 
         for (var i = 1; i < urlsToOpen.Count; i++)
         {
+            if (window.IsDisposed)
+            {
+                break;
+            }
+
             await window.AddRestoredTabAsync(urlsToOpen[i]);
         }
     }
@@ -317,11 +360,13 @@ public sealed class BrowserWindowCoordinator
 
     public void CloseAllWindows()
     {
+        var persistedGeneralProfiles = new HashSet<Guid>();
         foreach (var (key, docked) in _dockedWorkspaces.ToList())
         {
             if (key.GroupId is null)
             {
                 PersistTabs(key.ProfileId, docked.WindowId, docked.CaptureOpenTabs());
+                persistedGeneralProfiles.Add(key.ProfileId);
             }
 
             docked.DisposeAllTabs();
@@ -329,6 +374,17 @@ public sealed class BrowserWindowCoordinator
 
         _dockedWorkspaces.Clear();
         _activeDockedKey = null;
+
+        // Persist tabs for profiles open only in pop-out BrowserWindows before suppressing OnWindowClosed persistence.
+        foreach (var (profileId, windows) in _openWindows.ToList())
+        {
+            if (!persistedGeneralProfiles.Contains(profileId) && windows.Count > 0)
+            {
+                var primary = windows[0];
+                PersistTabs(profileId, primary.WindowId, primary.CaptureOpenTabs());
+                persistedGeneralProfiles.Add(profileId);
+            }
+        }
 
         var prevSuppress = _suppressWindowClosePersist;
         _suppressWindowClosePersist = true;
@@ -402,6 +458,8 @@ public sealed class BrowserWindowCoordinator
         {
             _ = PersistTabsAsync(profileId, window.WindowId, window.CaptureOpenTabs());
         }
+
+        window.Workspace.DisposeAllTabs();
 
         if (_openWindows.TryGetValue(profileId, out var windows))
         {

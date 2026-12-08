@@ -164,9 +164,15 @@ public sealed class LicenseAccountService
         _pendingEmail = null;
 
         // Save signed-in account state first so the user stays signed in even if they are on Free (no Creator subscription yet)
-        // or have reached the 2-device limit and need to deactivate an old device below.
+        // or have reached the 2-device limit; preserve an existing offline token for the same account until activation succeeds.
+        var previous = _licenseStore.Load();
+        var preservedToken = previous is not null
+            && string.Equals(previous.AccountEmail?.Trim(), resolvedEmail, StringComparison.OrdinalIgnoreCase)
+            ? previous.SignedToken
+            : string.Empty;
+
         _licenseStore.Save(new StoredLicenseState(
-            SignedToken: string.Empty,
+            SignedToken: preservedToken,
             SessionToken: verify.SessionToken,
             AccountEmail: resolvedEmail,
             LastObservedUtc: _timeProvider.GetUtcNow()));
@@ -290,13 +296,26 @@ public sealed class LicenseAccountService
         if (result.Succeeded)
         {
             if (!Uri.TryCreate(result.CheckoutUrl, UriKind.Absolute, out var uri)
-                || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                || !IsTrustedCheckoutHost(uri.Host))
             {
-                return new CheckoutApiResult(false, ErrorMessage: "URL pembayaran tidak valid (wajib HTTPS).");
+                return new CheckoutApiResult(false, ErrorMessage: "URL pembayaran tidak valid (wajib HTTPS resmi Midtrans).");
             }
         }
 
         return result;
+    }
+
+    private static bool IsTrustedCheckoutHost(string host)
+    {
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            return false;
+        }
+
+        return string.Equals(host, "app.midtrans.com", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(host, "app.sandbox.midtrans.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".midtrans.com", StringComparison.OrdinalIgnoreCase);
     }
 
     public Task<IReadOnlyList<ActiveDeviceDto>> ListDevicesAsync(CancellationToken ct = default)

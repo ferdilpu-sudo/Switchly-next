@@ -64,6 +64,11 @@ public partial class BrowserWindow : Window
             _savedWindowState = WindowState;
             _savedResizeMode = ResizeMode;
 
+            if (WindowState == WindowState.Maximized)
+            {
+                WindowState = WindowState.Normal;
+            }
+
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;
@@ -85,6 +90,8 @@ public partial class BrowserWindow : Window
     public string ProfileColorHex => Workspace.ProfileColorHex;
 
     public Guid WindowId => Workspace.WindowId;
+
+    public bool IsDisposed => Workspace.IsDisposed;
 
     public IReadOnlyList<TabSnapshotInput> CaptureOpenTabs() => Workspace.CaptureOpenTabs();
 

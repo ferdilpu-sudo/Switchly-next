@@ -43,10 +43,17 @@ public sealed class WindowsDeviceFingerprintProvider : IDeviceFingerprintProvide
                 return _cachedInstallationId;
             }
 
-            if (TryReadPersistedId(out var existing))
+            if (File.Exists(_installationFilePath))
             {
-                _cachedInstallationId = existing;
-                return existing;
+                if (TryReadPersistedIdWithRetry(out var existing))
+                {
+                    _cachedInstallationId = existing;
+                    return existing;
+                }
+
+                // Never overwrite an existing installation.dpapi on transient IO/DPAPI failure,
+                // because overwriting it permanently breaks Creator Permanent single-Windows binding (BUG-25).
+                return Guid.NewGuid();
             }
 
             if (TryMigrateLegacyV1Id(out var migrated))
@@ -147,9 +154,31 @@ public sealed class WindowsDeviceFingerprintProvider : IDeviceFingerprintProvide
         [Out] char[] pvData,
         ref uint pcbData);
 
-    private bool TryReadPersistedId(out Guid id)
+    private bool TryReadPersistedIdWithRetry(out Guid id)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (TryReadPersistedId(out id, out var isTransientIo))
+            {
+                return true;
+            }
+
+            if (!isTransientIo || attempt == 2)
+            {
+                break;
+            }
+
+            Thread.Sleep(50);
+        }
+
+        id = Guid.Empty;
+        return false;
+    }
+
+    private bool TryReadPersistedId(out Guid id, out bool isTransientIo)
     {
         id = Guid.Empty;
+        isTransientIo = false;
         if (!File.Exists(_installationFilePath))
         {
             return false;
@@ -163,6 +192,11 @@ public sealed class WindowsDeviceFingerprintProvider : IDeviceFingerprintProvide
 
             var text = Encoding.UTF8.GetString(clear).Trim();
             return Guid.TryParse(text, out id) && id != Guid.Empty;
+        }
+        catch (IOException)
+        {
+            isTransientIo = true;
+            return false;
         }
         catch
         {

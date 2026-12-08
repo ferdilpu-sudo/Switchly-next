@@ -29,6 +29,8 @@ public sealed class DatabaseHealthCheck
                 _db.Database.Migrate();
             }
 
+            ConfigureSqlitePragmas();
+
             var count = _db.Profiles.Count();
             _logger.LogInformation("Database health check OK. Profiles={Count}", count);
             return true;
@@ -74,6 +76,35 @@ public sealed class DatabaseHealthCheck
             {
                 _logger.LogWarning("Cleared {Count} orphaned EF Core migration lock row(s) from previous termination.", cleared);
             }
+        }
+        finally
+        {
+            if (shouldClose)
+            {
+                connection.Close();
+            }
+        }
+    }
+
+    private void ConfigureSqlitePragmas()
+    {
+        if (!_db.Database.IsSqlite())
+        {
+            return;
+        }
+
+        var connection = _db.Database.GetDbConnection();
+        var shouldClose = connection.State != ConnectionState.Open;
+        if (shouldClose)
+        {
+            connection.Open();
+        }
+
+        try
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
+            cmd.ExecuteNonQuery();
         }
         finally
         {

@@ -62,32 +62,60 @@ public static class PendingRestoreApplier
 
         var dataDir = Path.Combine(appDataRoot, "Data");
         var liveDb = Path.Combine(dataDir, "switchly-next.db");
+        var liveDbWal = liveDb + "-wal";
+        var liveDbShm = liveDb + "-shm";
         var liveVaultKey = Path.Combine(dataDir, PasswordVaultService.VaultKeyFileName);
+        var livePendingDeletes = Path.Combine(dataDir, "pending-profile-deletes.txt");
         var liveProfilesDir = Path.Combine(appDataRoot, "Profiles");
         var rollbackDir = Path.Combine(appDataRoot, $"RestoreRollback-{Guid.NewGuid():N}");
 
         Directory.CreateDirectory(dataDir);
         Directory.CreateDirectory(rollbackDir);
 
+        var movedDb = false;
+        var movedDbWal = false;
+        var movedDbShm = false;
+        var movedVaultKey = false;
+        var movedPendingDeletes = false;
+        var movedProfiles = false;
+
         try
         {
-            // 1. Move current live DB, Vault Key, and Profiles aside for rollback safety.
+            // 1. Move current live DB (including WAL/SHM), Vault Key, pending deletes, and Profiles aside for rollback safety.
             if (File.Exists(liveDb))
             {
                 File.Move(liveDb, Path.Combine(rollbackDir, "switchly-next.db"));
+                movedDb = true;
+            }
+
+            if (File.Exists(liveDbWal))
+            {
+                File.Move(liveDbWal, Path.Combine(rollbackDir, "switchly-next.db-wal"));
+                movedDbWal = true;
+            }
+
+            if (File.Exists(liveDbShm))
+            {
+                File.Move(liveDbShm, Path.Combine(rollbackDir, "switchly-next.db-shm"));
+                movedDbShm = true;
             }
 
             if (File.Exists(liveVaultKey))
             {
                 File.Move(liveVaultKey, Path.Combine(rollbackDir, PasswordVaultService.VaultKeyFileName));
+                movedVaultKey = true;
             }
 
-            TryDeleteFile(liveDb + "-wal");
-            TryDeleteFile(liveDb + "-shm");
+            if (File.Exists(livePendingDeletes))
+            {
+                File.Move(livePendingDeletes, Path.Combine(rollbackDir, "pending-profile-deletes.txt"));
+                movedPendingDeletes = true;
+            }
 
             if (Directory.Exists(liveProfilesDir))
             {
                 Directory.Move(liveProfilesDir, Path.Combine(rollbackDir, "Profiles"));
+                movedProfiles = true;
             }
 
             // 2. Promote staged DB, staged Vault Key (if present), and validated staged Profile directories.
@@ -116,29 +144,67 @@ public static class PendingRestoreApplier
         }
         catch
         {
-            // Roll back to previous live data so no partial restore state remains (TEST-020).
+            // Roll back strictly what was moved aside so a failed move (e.g. locked profile file) NEVER destroys live user profiles (TEST-020).
             try
             {
-                TryDeleteFile(liveDb);
-                TryDeleteFile(liveVaultKey);
-                TryDeleteDirectory(liveProfilesDir);
-
-                var rollbackDb = Path.Combine(rollbackDir, "switchly-next.db");
-                if (File.Exists(rollbackDb))
+                if (movedDb)
                 {
-                    File.Move(rollbackDb, liveDb);
+                    TryDeleteFile(liveDb);
+                    var rollbackDb = Path.Combine(rollbackDir, "switchly-next.db");
+                    if (File.Exists(rollbackDb))
+                    {
+                        File.Move(rollbackDb, liveDb);
+                    }
                 }
 
-                var rollbackVaultKey = Path.Combine(rollbackDir, PasswordVaultService.VaultKeyFileName);
-                if (File.Exists(rollbackVaultKey))
+                if (movedDbWal)
                 {
-                    File.Move(rollbackVaultKey, liveVaultKey);
+                    TryDeleteFile(liveDbWal);
+                    var rollbackWal = Path.Combine(rollbackDir, "switchly-next.db-wal");
+                    if (File.Exists(rollbackWal))
+                    {
+                        File.Move(rollbackWal, liveDbWal);
+                    }
                 }
 
-                var rollbackProfiles = Path.Combine(rollbackDir, "Profiles");
-                if (Directory.Exists(rollbackProfiles))
+                if (movedDbShm)
                 {
-                    Directory.Move(rollbackProfiles, liveProfilesDir);
+                    TryDeleteFile(liveDbShm);
+                    var rollbackShm = Path.Combine(rollbackDir, "switchly-next.db-shm");
+                    if (File.Exists(rollbackShm))
+                    {
+                        File.Move(rollbackShm, liveDbShm);
+                    }
+                }
+
+                if (movedVaultKey)
+                {
+                    TryDeleteFile(liveVaultKey);
+                    var rollbackVaultKey = Path.Combine(rollbackDir, PasswordVaultService.VaultKeyFileName);
+                    if (File.Exists(rollbackVaultKey))
+                    {
+                        File.Move(rollbackVaultKey, liveVaultKey);
+                    }
+                }
+
+                if (movedPendingDeletes)
+                {
+                    TryDeleteFile(livePendingDeletes);
+                    var rollbackPendingDeletes = Path.Combine(rollbackDir, "pending-profile-deletes.txt");
+                    if (File.Exists(rollbackPendingDeletes))
+                    {
+                        File.Move(rollbackPendingDeletes, livePendingDeletes);
+                    }
+                }
+
+                if (movedProfiles)
+                {
+                    var rollbackProfiles = Path.Combine(rollbackDir, "Profiles");
+                    if (Directory.Exists(rollbackProfiles))
+                    {
+                        TryDeleteDirectory(liveProfilesDir);
+                        Directory.Move(rollbackProfiles, liveProfilesDir);
+                    }
                 }
             }
             catch

@@ -953,7 +953,7 @@
                 </DockPanel>
 
                 <!-- Mode B: Active Docked Browser Workspace -->
-                <ContentControl x:Name="DockedBrowserHost" Visibility="Collapsed"/>
+                <Grid x:Name="DockedBrowserHost" Visibility="Collapsed"/>
 
                 <!-- Mode C: Dedicated Activity & Running Sessions View -->
                 <DockPanel x:Name="ActivityView" Visibility="Collapsed">

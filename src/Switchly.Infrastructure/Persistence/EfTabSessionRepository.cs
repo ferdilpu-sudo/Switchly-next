@@ -27,20 +27,17 @@ public sealed class EfTabSessionRepository : ITabSessionRepository
         IReadOnlyList<BrowserTabSession> tabs,
         CancellationToken cancellationToken = default)
     {
-        var existing = await _db.TabSessions
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+        await _db.TabSessions
             .Where(t => t.ProfileId == profileId)
-            .ToListAsync(cancellationToken);
-
-        if (existing.Count > 0)
-        {
-            _db.TabSessions.RemoveRange(existing);
-        }
+            .ExecuteDeleteAsync(cancellationToken);
 
         if (tabs.Count > 0)
         {
             await _db.TabSessions.AddRangeAsync(tabs, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
         }
 
-        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }

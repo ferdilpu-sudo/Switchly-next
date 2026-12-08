@@ -119,41 +119,104 @@ public sealed class ProfileService : IProfileService
 
     public async Task<BrowserProfile> SetArchivedAsync(Guid profileId, bool isArchived, CancellationToken cancellationToken = default)
     {
-        var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
-            ?? throw new ProfileNotFoundException(profileId);
+        var acquiredLock = false;
+        if (isArchived && _lockManager is not null)
+        {
+            if (!_lockManager.TryAcquire(profileId))
+            {
+                throw new ProfileInUseException(profileId);
+            }
 
-        existing.IsArchived = isArchived;
-        existing.UpdatedAtUtc = _timeProvider.GetUtcNow();
-        await _repository.UpdateAsync(existing, cancellationToken);
-        return existing;
+            acquiredLock = true;
+        }
+
+        try
+        {
+            var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
+                ?? throw new ProfileNotFoundException(profileId);
+
+            existing.IsArchived = isArchived;
+            existing.UpdatedAtUtc = _timeProvider.GetUtcNow();
+            await _repository.UpdateAsync(existing, cancellationToken);
+            return existing;
+        }
+        finally
+        {
+            if (acquiredLock)
+            {
+                _lockManager!.Release(profileId);
+            }
+        }
     }
 
     public async Task DeleteAsync(Guid profileId, bool isProfileActive = false, CancellationToken cancellationToken = default)
     {
-        if (isProfileActive || (_lockManager?.IsLocked(profileId) ?? false))
+        if (isProfileActive)
         {
             throw new ProfileInUseException(profileId);
         }
 
-        var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
-            ?? throw new ProfileNotFoundException(profileId);
+        var acquiredLock = false;
+        if (_lockManager is not null)
+        {
+            if (!_lockManager.TryAcquire(profileId))
+            {
+                throw new ProfileInUseException(profileId);
+            }
 
-        var storagePath = existing.StorageRelativePath;
-        await _repository.DeleteAsync(existing, cancellationToken);
-        _storage.DeleteIfExists(storagePath);
+            acquiredLock = true;
+        }
+
+        try
+        {
+            var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
+                ?? throw new ProfileNotFoundException(profileId);
+
+            var storagePath = existing.StorageRelativePath;
+            await _repository.DeleteAsync(existing, cancellationToken);
+            _storage.DeleteIfExists(storagePath);
+        }
+        finally
+        {
+            if (acquiredLock)
+            {
+                _lockManager!.Release(profileId);
+            }
+        }
     }
 
     public async Task<ProfileCacheClearResult> ClearCacheAsync(Guid profileId, bool isProfileActive = false, CancellationToken cancellationToken = default)
     {
-        if (isProfileActive || (_lockManager?.IsLocked(profileId) ?? false))
+        if (isProfileActive)
         {
             throw new ProfileInUseException(profileId);
         }
 
-        var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
-            ?? throw new ProfileNotFoundException(profileId);
+        var acquiredLock = false;
+        if (_lockManager is not null)
+        {
+            if (!_lockManager.TryAcquire(profileId))
+            {
+                throw new ProfileInUseException(profileId);
+            }
 
-        return _storage.ClearCache(existing.StorageRelativePath);
+            acquiredLock = true;
+        }
+
+        try
+        {
+            var existing = await _repository.GetByIdAsync(profileId, cancellationToken)
+                ?? throw new ProfileNotFoundException(profileId);
+
+            return _storage.ClearCache(existing.StorageRelativePath);
+        }
+        finally
+        {
+            if (acquiredLock)
+            {
+                _lockManager!.Release(profileId);
+            }
+        }
     }
 
     public Task<IReadOnlyList<BrowserProfile>> ListAsync(bool includeArchived = false, CancellationToken cancellationToken = default)

@@ -35,6 +35,7 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
 
         _windowCoordinator.ActiveDockedWorkspaceChanged += OnActiveDockedWorkspaceChanged;
+        _windowCoordinator.DockedWorkspacesChanged += OnDockedWorkspacesChanged;
         _viewModel.UpgradePromptRequested += OpenLicenseAccountDialog;
         UpdateThemeToggleIcon();
 
@@ -51,6 +52,7 @@ public partial class MainWindow : Window
             _resourceTimer.Stop();
             _viewModel.UpgradePromptRequested -= OpenLicenseAccountDialog;
             _windowCoordinator.ActiveDockedWorkspaceChanged -= OnActiveDockedWorkspaceChanged;
+            _windowCoordinator.DockedWorkspacesChanged -= OnDockedWorkspacesChanged;
             _windowCoordinator.CloseAllWindows();
         };
     }
@@ -666,13 +668,48 @@ public partial class MainWindow : Window
             }
 
             _viewModel.SetActiveDockedProfile(workspace?.ProfileId);
-            DockedBrowserHost.Content = workspace;
+            if (workspace is not null && !DockedBrowserHost.Children.Contains(workspace))
+            {
+                DockedBrowserHost.Children.Add(workspace);
+            }
+
+            SyncDockedBrowserHostChildren(workspace);
             ShowMainRightPanel(workspace is not null ? DockedBrowserHost : DashboardView);
 
             // Browser-first (D14): collapse sidebar automatically while browsing so the viewport is maximized;
             // restore sidebar when returning to the Profile Library / Dashboard.
             SetSidebarCollapsed(workspace is not null);
         });
+    }
+
+    private void OnDockedWorkspacesChanged()
+    {
+        if (Dispatcher.CheckAccess())
+        {
+            SyncDockedBrowserHostChildren(_currentDockedWorkspace);
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(() => SyncDockedBrowserHostChildren(_currentDockedWorkspace));
+        }
+    }
+
+    private void SyncDockedBrowserHostChildren(BrowserWorkspaceView? activeWorkspace)
+    {
+        for (var i = DockedBrowserHost.Children.Count - 1; i >= 0; i--)
+        {
+            if (DockedBrowserHost.Children[i] is BrowserWorkspaceView ws)
+            {
+                if (ws.IsDisposed)
+                {
+                    DockedBrowserHost.Children.RemoveAt(i);
+                }
+                else
+                {
+                    ws.Visibility = ReferenceEquals(ws, activeWorkspace) ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+        }
     }
 
     private void OnWorkspaceFullscreenModeChanged(bool isFullscreen)
@@ -694,6 +731,11 @@ public partial class MainWindow : Window
             TopProfileStripBar.Visibility = Visibility.Collapsed;
             FooterStatusBar.Visibility = Visibility.Collapsed;
             ProfileSwitcherPopup.IsOpen = false;
+
+            if (WindowState == WindowState.Maximized)
+            {
+                WindowState = WindowState.Normal;
+            }
 
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;

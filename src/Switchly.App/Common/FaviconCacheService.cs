@@ -64,6 +64,9 @@ public static partial class FaviconCacheService
     }
 
     private static readonly ConcurrentDictionary<string, ImageSource?> MemoryCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DateTimeOffset> NegativeCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Task<ImageSource?>> InFlight = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan NegativeCacheTtl = TimeSpan.FromMinutes(15);
 
     private static readonly string CacheDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -92,12 +95,30 @@ public static partial class FaviconCacheService
             return cached;
         }
 
-        var effectiveUrl = string.Equals(host, "flow.google", StringComparison.OrdinalIgnoreCase)
-            ? "https://flow.google.com"
-            : url;
-        var effectiveHost = Uri.TryCreate(effectiveUrl, UriKind.Absolute, out var effUri) && !string.IsNullOrWhiteSpace(effUri.DnsSafeHost)
-            ? effUri.DnsSafeHost.ToLowerInvariant()
+        if (NegativeCache.TryGetValue(host, out var failedAtUtc)
+            && (DateTimeOffset.UtcNow - failedAtUtc) < NegativeCacheTtl)
+        {
+            return null;
+        }
+
+        var task = InFlight.GetOrAdd(host, _ => FetchAndCacheFaviconAsync(host));
+        try
+        {
+            return await task;
+        }
+        finally
+        {
+            InFlight.TryRemove(host, out _);
+        }
+    }
+
+    private static async Task<ImageSource?> FetchAndCacheFaviconAsync(string host)
+    {
+        // Use strictly origin-only URLs (never leak path/query parameters or contact third-party favicon aggregators).
+        var effectiveHost = string.Equals(host, "flow.google", StringComparison.OrdinalIgnoreCase)
+            ? "flow.google.com"
             : host;
+        var originUrl = $"https://{effectiveHost}";
 
         var safeFileName = SafeFileRegex().Replace(effectiveHost, "_") + ".png";
         var cachePath = Path.Combine(CacheDirectory, safeFileName);
@@ -112,10 +133,10 @@ public static partial class FaviconCacheService
             }
         }
 
-        var downloaded = await TryFetchFaviconCandidatesAsync(effectiveUrl, effectiveHost);
+        var downloaded = await TryFetchFaviconCandidatesAsync(originUrl, effectiveHost);
         if (downloaded is null)
         {
-            var redirectedHost = await TryResolveRedirectedHostAsync(effectiveUrl);
+            var redirectedHost = await TryResolveRedirectedHostAsync(originUrl);
             if (!string.IsNullOrWhiteSpace(redirectedHost) &&
                 !IsBlockedInternalHost(redirectedHost) &&
                 !string.Equals(redirectedHost, effectiveHost, StringComparison.OrdinalIgnoreCase))
@@ -126,12 +147,14 @@ public static partial class FaviconCacheService
 
         if (downloaded is null)
         {
+            NegativeCache[host] = DateTimeOffset.UtcNow;
             return null;
         }
 
         var decoded = TryDecodeFrozenBitmap(downloaded);
         if (decoded is null)
         {
+            NegativeCache[host] = DateTimeOffset.UtcNow;
             return null;
         }
 
@@ -144,13 +167,14 @@ public static partial class FaviconCacheService
         {
         }
 
+        NegativeCache.TryRemove(host, out _);
         MemoryCache[host] = decoded;
         return decoded;
     }
 
-    private static async Task<byte[]?> TryFetchFaviconCandidatesAsync(string fullUrl, string host)
+    private static async Task<byte[]?> TryFetchFaviconCandidatesAsync(string originUrl, string host)
     {
-        var htmlIconUrl = await TryExtractHtmlIconUrlAsync(fullUrl);
+        var htmlIconUrl = await TryExtractHtmlIconUrlAsync(originUrl);
         if (!string.IsNullOrWhiteSpace(htmlIconUrl))
         {
             var fromHtml = await TryDownloadBytesAsync(htmlIconUrl);
@@ -160,10 +184,8 @@ public static partial class FaviconCacheService
             }
         }
 
-        return await TryDownloadBytesAsync($"https://www.google.com/s2/favicons?sz=64&domain_url={Uri.EscapeDataString(fullUrl)}")
-            ?? await TryDownloadBytesAsync($"https://www.google.com/s2/favicons?sz=64&domain={Uri.EscapeDataString(host)}")
-            ?? await TryDownloadBytesAsync($"https://icons.duckduckgo.com/ip3/{Uri.EscapeDataString(host)}.ico")
-            ?? await TryDownloadBytesAsync($"https://{host}/favicon.ico");
+        return await TryDownloadBytesAsync($"https://{host}/favicon.ico")
+            ?? await TryDownloadBytesAsync($"https://{host}/apple-touch-icon.png");
     }
 
     private static async Task<HttpResponseMessage?> SendFollowingSafeRedirectsAsync(HttpMethod method, string initialUrl)

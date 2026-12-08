@@ -11,6 +11,7 @@ internal sealed class ProfileKeyboardHandler : IKeyboardHandler
 {
     private const int VkTab = 0x09;
     private const int Vk0 = 0x30;
+    private const int VkB = 0x42;
     private const int VkF = 0x46;
     private const int VkI = 0x49;
     private const int VkK = 0x4B;
@@ -83,6 +84,7 @@ internal sealed class ProfileKeyboardHandler : IKeyboardHandler
             VkW when !shift => BrowserShortcutCommand.CloseTab,
             VkL when !shift => BrowserShortcutCommand.FocusAddressBar,
             VkF when !shift => BrowserShortcutCommand.FindInPage,
+            VkB when !shift => BrowserShortcutCommand.ToggleSidebar,
             VkK when shift => BrowserShortcutCommand.QuickSearch,
             VkR when !shift => BrowserShortcutCommand.Reload,
             VkTab when !shift => BrowserShortcutCommand.NextTab,

@@ -31,6 +31,7 @@ public partial class App : System.Windows.Application
     private IAppInstanceGuard? _instanceGuard;
     private IProfileSessionManager? _sessionManager;
     private IBrowserRuntime? _browserRuntime;
+    private int _unhandledDialogActive;
 
     public static IServiceProvider Services { get; private set; } = null!;
 
@@ -51,12 +52,37 @@ public partial class App : System.Windows.Application
             {
             }
 
-            MessageBox.Show(
-                $"Terjadi kesalahan tak terduga:\n{args.Exception.Message}",
-                "Switchly",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
             args.Handled = true;
+            if (Interlocked.CompareExchange(ref _unhandledDialogActive, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                var owner = Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible && w.IsLoaded);
+                if (owner is not null)
+                {
+                    MessageBox.Show(
+                        owner,
+                        $"Terjadi kesalahan tak terduga:\n{args.Exception.Message}",
+                        "Switchly",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+                else
+                {
+                    MessageBox.Show(
+                        $"Terjadi kesalahan tak terduga:\n{args.Exception.Message}",
+                        "Switchly",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _unhandledDialogActive, 0);
+            }
         };
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
@@ -118,7 +144,7 @@ public partial class App : System.Windows.Application
 #endif
             builder.AddSwitchlyFile(logDirectory);
         });
-        services.AddDbContextFactory<SwitchlyDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
+        services.AddDbContextFactory<SwitchlyDbContext>(options => options.UseSqlite($"Data Source={dbPath};Default Timeout=5"));
         services.AddScoped<DatabaseHealthCheck>();
         var licenseConfig = HttpLicenseApiClient.LoadConfigFromDiskOrEnvironment(dataDirectory);
         services.AddSingleton(licenseConfig);
@@ -311,6 +337,7 @@ public partial class App : System.Windows.Application
         _browserRuntime?.Shutdown();
         _instanceGuard?.Dispose();
         (Services as IDisposable)?.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         base.OnExit(e);
     }
 

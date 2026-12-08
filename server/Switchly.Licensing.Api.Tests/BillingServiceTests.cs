@@ -206,4 +206,70 @@ public sealed class BillingServiceTests
         Assert.Equal(SubscriptionMutationService.PermanentSentinelUnixSeconds, permSub.CurrentPeriodEnd);
         Assert.Null(permSub.BoundInstallationHash);
     }
+
+    [Fact]
+    public async Task ReviewSubscription_DoesNotResurrectOldPeriod_WhenMonthlyOrderArrives()
+    {
+        await using var testDb = await CreateOrderAsync(
+            "sw-m-after-review", "monthly", SwitchlyPlans.CreatorMonthlyPriceIdr);
+        var order = testDb.Context.BillingOrders.Single();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var farFuture = DateTimeOffset.UtcNow.AddYears(1).ToUnixTimeSeconds();
+
+        testDb.Context.Subscriptions.Add(new SubscriptionEntity
+        {
+            Id = Guid.NewGuid(),
+            UserId = order.UserId,
+            Plan = "CREATOR",
+            Status = "REVIEW",
+            Provider = "MIDTRANS",
+            IsPermanent = false,
+            CurrentPeriodEnd = farFuture,
+            CreatedAt = now - 3600,
+            UpdatedAt = now - 60,
+        });
+        await testDb.Context.SaveChangesAsync();
+
+        var mutation = new SubscriptionMutationService(testDb.Context);
+        await mutation.ActivateFromOrderAsync(order, now, CancellationToken.None);
+        await testDb.Context.SaveChangesAsync();
+
+        var sub = testDb.Context.Subscriptions.Single();
+        Assert.Equal("ACTIVE", sub.Status);
+        // Must start from now + 1 month, NOT stack onto the charged-back 1-year REVIEW period (BUG-24).
+        Assert.True(sub.CurrentPeriodEnd < farFuture - (60L * 86400));
+    }
+
+    [Fact]
+    public async Task ActivePermanentLicense_IsNotDowngraded_ByNonPermanentOrder()
+    {
+        await using var testDb = await CreateOrderAsync(
+            "sw-m-on-perm", "monthly", SwitchlyPlans.CreatorMonthlyPriceIdr);
+        var order = testDb.Context.BillingOrders.Single();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        testDb.Context.Subscriptions.Add(new SubscriptionEntity
+        {
+            Id = Guid.NewGuid(),
+            UserId = order.UserId,
+            Plan = "CREATOR",
+            Status = "ACTIVE",
+            Provider = "MIDTRANS_PERMANENT",
+            IsPermanent = true,
+            BoundInstallationHash = "bound-hash-123",
+            CurrentPeriodEnd = SubscriptionMutationService.PermanentSentinelUnixSeconds,
+            CreatedAt = now - 86400,
+            UpdatedAt = now - 86400,
+        });
+        await testDb.Context.SaveChangesAsync();
+
+        var mutation = new SubscriptionMutationService(testDb.Context);
+        await mutation.ActivateFromOrderAsync(order, now, CancellationToken.None);
+        await testDb.Context.SaveChangesAsync();
+
+        var sub = testDb.Context.Subscriptions.Single();
+        Assert.True(sub.IsPermanent);
+        Assert.Equal("bound-hash-123", sub.BoundInstallationHash);
+        Assert.Equal(SubscriptionMutationService.PermanentSentinelUnixSeconds, sub.CurrentPeriodEnd);
+    }
 }

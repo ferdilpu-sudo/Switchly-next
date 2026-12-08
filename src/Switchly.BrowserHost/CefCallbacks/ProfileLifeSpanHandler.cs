@@ -12,7 +12,7 @@ internal sealed class ProfileLifeSpanHandler : ILifeSpanHandler
 {
     private readonly Action<string> _onNewTabRequested;
     private readonly object _popupGate = new();
-    private readonly HashSet<IBrowser> _childPopups = [];
+    private readonly Dictionary<int, IBrowser> _childPopups = [];
 
     public ProfileLifeSpanHandler(Action<string> onNewTabRequested)
     {
@@ -74,7 +74,7 @@ internal sealed class ProfileLifeSpanHandler : ILifeSpanHandler
         {
             lock (_popupGate)
             {
-                _childPopups.Add(browser);
+                _childPopups[browser.Identifier] = browser;
             }
         }
     }
@@ -87,7 +87,7 @@ internal sealed class ProfileLifeSpanHandler : ILifeSpanHandler
         {
             lock (_popupGate)
             {
-                _childPopups.Remove(browser);
+                _childPopups.Remove(browser.Identifier);
             }
         }
     }
@@ -97,7 +97,7 @@ internal sealed class ProfileLifeSpanHandler : ILifeSpanHandler
         List<IBrowser> popups;
         lock (_popupGate)
         {
-            popups = [.. _childPopups];
+            popups = [.. _childPopups.Values];
             _childPopups.Clear();
         }
 

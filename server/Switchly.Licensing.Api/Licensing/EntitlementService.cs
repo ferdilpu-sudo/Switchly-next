@@ -29,7 +29,7 @@ public sealed class EntitlementService(
         if (hasAnySubscription)
             return false;
 
-        var emailHash = Hashing.Sha256Hex(userNormalizedEmail.Trim().ToUpperInvariant());
+        var emailHash = ComputeCanonicalTrialEmailHash(userNormalizedEmail);
         var instHash = InstallationHash(installationId);
         var hwHash = NormalizeHardwareHash(hardwareHash, instHash);
 
@@ -72,7 +72,7 @@ public sealed class EntitlementService(
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var periodEnd = now + (SwitchlyPlans.TrialDurationDays * 86400L);
-        var emailHash = Hashing.Sha256Hex(userNormalizedEmail.Trim().ToUpperInvariant());
+        var emailHash = ComputeCanonicalTrialEmailHash(userNormalizedEmail);
         var instHash = InstallationHash(request.InstallationId);
         var hwHash = NormalizeHardwareHash(request.HardwareHash, instHash);
 
@@ -357,6 +357,33 @@ public sealed class EntitlementService(
 
     public static string InstallationHash(Guid installationId) =>
         Hashing.Sha256Hex(installationId.ToString("D"));
+
+    public static string ComputeCanonicalTrialEmailHash(string normalizedEmail)
+    {
+        var trimmed = normalizedEmail.Trim().ToUpperInvariant();
+        var atIdx = trimmed.IndexOf('@');
+        if (atIdx <= 0 || atIdx == trimmed.Length - 1)
+        {
+            return Hashing.Sha256Hex(trimmed);
+        }
+
+        var local = trimmed[..atIdx];
+        var domain = trimmed[(atIdx + 1)..];
+
+        var plusIdx = local.IndexOf('+');
+        if (plusIdx > 0)
+        {
+            local = local[..plusIdx];
+        }
+
+        if (domain is "GMAIL.COM" or "GOOGLEMAIL.COM")
+        {
+            local = local.Replace(".", string.Empty, StringComparison.Ordinal);
+            domain = "GMAIL.COM";
+        }
+
+        return Hashing.Sha256Hex($"{local}@{domain}");
+    }
 
     private static string NormalizeHardwareHash(string? hardwareHash, string fallbackInstallationHash)
     {

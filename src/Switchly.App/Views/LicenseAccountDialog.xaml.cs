@@ -449,9 +449,16 @@ public partial class LicenseAccountDialog : Window
                 return;
             }
 
+            if (!Uri.TryCreate(result.CheckoutUrl, UriKind.Absolute, out var checkoutUri)
+                || !string.Equals(checkoutUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText.Text = "URL pembayaran tidak valid (wajib HTTPS).";
+                return;
+            }
+
             Process.Start(new ProcessStartInfo
             {
-                FileName = result.CheckoutUrl,
+                FileName = checkoutUri.AbsoluteUri,
                 UseShellExecute = true,
             });
 

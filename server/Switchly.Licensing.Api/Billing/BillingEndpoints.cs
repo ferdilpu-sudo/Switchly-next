@@ -12,7 +12,9 @@ public static class BillingEndpoints
         var group = endpoints.MapGroup("/v1/billing");
         group.MapPost("/checkout", CreateCheckoutAsync)
             .RequireRateLimiting("billing");
-        group.MapPost("/webhooks/midtrans", HandleMidtransWebhookAsync);
+        group.MapPost("/webhooks/midtrans", HandleMidtransWebhookAsync)
+            .RequireRateLimiting("midtrans-webhook")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024));
         return endpoints;
     }
 
@@ -71,6 +73,20 @@ public static class BillingEndpoints
                 $"Midtrans checkout failed with HTTP {ex.StatusCode}.",
                 statusCode: StatusCodes.Status502BadGateway);
         }
+        catch (HttpRequestException ex)
+        {
+            logger.LogWarning(ex, "Midtrans checkout request failed due to network error.");
+            return Results.Problem(
+                "Payment provider is temporarily unreachable.",
+                statusCode: StatusCodes.Status502BadGateway);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Midtrans checkout request timed out.");
+            return Results.Problem(
+                "Payment provider timed out.",
+                statusCode: StatusCodes.Status504GatewayTimeout);
+        }
     }
 
     private static async Task<IResult> HandleMidtransWebhookAsync(
@@ -124,6 +140,14 @@ public static class BillingEndpoints
                 "Midtrans status verification could not reach the provider for order {OrderId}.",
                 notification.OrderId);
             return Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Midtrans status verification timed out for order {OrderId}.",
+                notification.OrderId);
+            return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
         }
         catch (InvalidOperationException ex)
         {

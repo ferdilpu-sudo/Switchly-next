@@ -41,7 +41,7 @@ var dbPath = Path.IsPathRooted(configuredDbPath)
 Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
 
 var connectionString =
-    $"Data Source={dbPath};Cache=Shared;Pooling=True;Foreign Keys=True;Default Timeout=5";
+    $"Data Source={dbPath};Pooling=True;Foreign Keys=True;Default Timeout=5";
 builder.Services.AddDbContext<LicensingDbContext>(options =>
     options.UseSqlite(connectionString));
 builder.Services.AddScoped<AuthService>();
@@ -85,6 +85,7 @@ builder.Services.AddRateLimiter(options =>
     AddIpFixedWindow(options, "auth-verify", 15, TimeSpan.FromMinutes(10));
     AddIpFixedWindow(options, "auth-session", 60, TimeSpan.FromMinutes(10));
     AddIpFixedWindow(options, "billing", 10, TimeSpan.FromMinutes(10));
+    AddIpFixedWindow(options, "midtrans-webhook", 120, TimeSpan.FromMinutes(1));
     AddIpFixedWindow(options, "licensing", 120, TimeSpan.FromMinutes(10));
     AddIpFixedWindow(options, "account-sensitive", 3, TimeSpan.FromMinutes(10));
 });
@@ -174,7 +175,7 @@ static void AddIpFixedWindow(
 {
     options.AddPolicy(policyName, context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            GetRateLimitPartitionKey(context.Connection.RemoteIpAddress),
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permitLimit,
@@ -182,6 +183,28 @@ static void AddIpFixedWindow(
                 QueueLimit = 0,
                 AutoReplenishment = true
             }));
+}
+
+static string GetRateLimitPartitionKey(IPAddress? address)
+{
+    if (address is null)
+    {
+        return "unknown";
+    }
+
+    if (address.IsIPv4MappedToIPv6)
+    {
+        return address.MapToIPv4().ToString();
+    }
+
+    if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+    {
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, 8, 8); // Normalize IPv6 clients to their /64 prefix to prevent /128 rotation bypass.
+        return $"{new IPAddress(bytes)}/64";
+    }
+
+    return address.ToString();
 }
 
 public partial class Program
