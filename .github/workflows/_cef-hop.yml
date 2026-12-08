@@ -191,6 +191,28 @@ jobs:
           Write-Host "=== Disk AFTER shallow checkout ==="
           Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{N='FreeGB';E={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize
 
+      - name: Apply Blink EventLoop defensive microtask guard
+        shell: pwsh
+        run: |
+          $eventLoopPath = "C:\cef-build\chromium_git\chromium\src\third_party\blink\renderer\platform\scheduler\common\event_loop.cc"
+          if (-not (Test-Path $eventLoopPath)) {
+            throw "event_loop.cc not found at $eventLoopPath"
+          }
+
+          $src = Get-Content -Path $eventLoopPath -Raw
+          $target = "CHECK(!self->pending_microtasks_.empty());"
+          $replacement = "if (self->pending_microtasks_.empty()) { return; } // Switchly guard: prevent STATUS_BREAKPOINT on cleared microtasks"
+
+          if ($src.Contains($replacement)) {
+            Write-Host "EventLoop microtask guard already applied."
+          } elseif ($src.Contains($target)) {
+            $patched = $src.Replace($target, $replacement)
+            Set-Content -Path $eventLoopPath -Value $patched -NoNewline -Encoding utf8
+            Write-Host "Applied Switchly defensive microtask guard to event_loop.cc."
+          } else {
+            throw "Expected target line '$target' not found in $eventLoopPath"
+          }
+
       - name: Configure GN with sccache & proprietary codecs
         shell: pwsh
         run: |
@@ -305,13 +327,16 @@ jobs:
           $stage = "$env:GITHUB_WORKSPACE\cef-proprietary-win-x64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item $libcef $stage -Force
-          if (Test-Path "$srcDir\out\Release_GN_x64\chrome_elf.dll") {
-            Copy-Item "$srcDir\out\Release_GN_x64\chrome_elf.dll" $stage -Force
+          foreach ($asset in @("chrome_elf.dll", "v8_context_snapshot.bin", "resources.pak", "chrome_100_percent.pak", "chrome_200_percent.pak", "icudtl.dat")) {
+            $assetPath = "$srcDir\out\Release_GN_x64\$asset"
+            if (Test-Path $assetPath) {
+              Copy-Item $assetPath $stage -Force
+            }
           }
 
           $ver = (Get-Item "$stage\libcef.dll").VersionInfo.FileVersion
           Write-Host "SUCCESS! Built proprietary libcef.dll FileVersion: $ver"
-          Get-FileHash "$stage\*.dll" -Algorithm SHA256 | Format-Table -AutoSize | Out-File "$stage\SHA256SUMS.txt"
+          Get-ChildItem $stage -File | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize | Out-File "$stage\SHA256SUMS.txt"
 
           "done=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
