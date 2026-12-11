@@ -336,7 +336,8 @@ jobs:
 
           $ver = (Get-Item "$stage\libcef.dll").VersionInfo.FileVersion
           Write-Host "SUCCESS! Built proprietary libcef.dll FileVersion: $ver"
-          Get-ChildItem $stage -File | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize | Out-File "$stage\SHA256SUMS.txt"
+          $stagedFiles = Get-ChildItem $stage -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" }
+          $stagedFiles | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize | Out-File "$stage\SHA256SUMS.txt"
 
           "done=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
