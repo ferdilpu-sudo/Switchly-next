@@ -293,7 +293,7 @@ jobs:
 
           $psi = New-Object System.Diagnostics.ProcessStartInfo
           $psi.FileName = "C:\cef-build\depot_tools\autoninja.bat"
-          $psi.Arguments = "-C out\Release_GN_x64 -j 6 libcef chrome_elf"
+          $psi.Arguments = "-C out\Release_GN_x64 -j 10 libcef chrome_elf"
           $psi.WorkingDirectory = $srcDir
           $psi.UseShellExecute = $false
 
